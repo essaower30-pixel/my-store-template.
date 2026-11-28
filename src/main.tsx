@@ -3,7 +3,11 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { initGlobalModalScrollLock } from './utils/useGlobalModalScrollLock';
 import './index.css';
+
+// Initialize global modal scroll lock immediately on page load
+initGlobalModalScrollLock();
 
 // Global event listener to capture the beforeinstallprompt event as early as possible
 if (typeof window !== 'undefined') {
@@ -50,58 +54,40 @@ HTMLMediaElement.prototype.play = function(...args: any[]) {
   return promise;
 };
 
-// Register Service Worker for offline PWA support
+// Service Worker Management: Prevent caching development Vite modules, enable for production
 if ('serviceWorker' in navigator) {
-  const registerSW = () => {
-    navigator.serviceWorker.register('/sw.js')
-      .then(reg => {
-        console.log('ServiceWorker registered:', reg.scope);
-        reg.update().catch(err => console.warn('SW update check failed:', err));
-
-        // Proactively clean up any older caches and cache latest files
-        if ('caches' in window) {
-          caches.keys().then((keys) => {
-            keys.forEach((key) => {
-              if (key !== 'smart-trader-v27') {
-                caches.delete(key);
-              }
-            });
-          }).catch(() => {});
-
-          caches.open('smart-trader-v27').then((cache) => {
-            // Cache root and current navigation URL
-            cache.add('/').catch(() => {});
-            cache.add('/index.html').catch(() => {});
-
-            // Cache script and css elements
-            const scripts = Array.from(document.querySelectorAll('script[src]')).map(s => (s as HTMLScriptElement).src);
-            const links = Array.from(document.querySelectorAll('link[rel="stylesheet"], link[rel="icon"], link[rel="apple-touch-icon"]')).map(l => (l as HTMLLinkElement).href);
-            [...scripts, ...links].forEach((url) => {
-              if (url && (url.startsWith(window.location.origin) || url.startsWith('/'))) {
-                cache.add(url).catch(() => {});
-              }
-            });
-          }).catch(() => {});
-        }
-      })
-      .catch(err => console.log('ServiceWorker registration failed:', err));
-  };
-
-  if (document.readyState === 'complete') {
-    registerSW();
-  } else {
-    window.addEventListener('load', registerSW);
-  }
-
-    // Automatically reload when a new service worker replaces the old one
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!navigator.serviceWorker.controller) return; // Only reload if there was an active controller before (genuine update)
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
+  if (import.meta.env.DEV) {
+    // In development mode, proactively unregister any lingering service workers and delete caches
+    // to prevent caching old Vite ESM chunks which causes duplicate React instances
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const reg of registrations) {
+        reg.unregister().catch(() => {});
       }
-    });
+    }).catch(() => {});
+
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        for (const key of keys) {
+          caches.delete(key).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  } else {
+    // In production build, register PWA service worker for offline support
+    const registerSW = () => {
+      navigator.serviceWorker.register('/sw.js')
+        .then((reg) => {
+          reg.update().catch(() => {});
+        })
+        .catch((err) => console.warn('ServiceWorker registration skipped:', err));
+    };
+
+    if (document.readyState === 'complete') {
+      registerSW();
+    } else {
+      window.addEventListener('load', registerSW);
+    }
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

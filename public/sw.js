@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-trader-v27';
+const CACHE_NAME = 'smart-trader-v28';
 
 const PRECACHE_URLS = [
   '/',
@@ -100,16 +100,18 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   if (!request.url.startsWith('http')) return;
 
-  // NEVER intercept or cache Vite development modules, HMR, or dev-server specific requests
+  // In development mode, always pass Vite source files, modules, and HMR through to network
   if (
     request.url.includes('/@vite/') ||
     request.url.includes('/@fs/') ||
+    request.url.includes('/@id/') ||
     request.url.includes('/node_modules/') ||
     request.url.includes('/src/') ||
+    request.url.includes('?import') ||
     request.url.includes('?v=') ||
-    request.url.includes('?t=') ||
-    request.url.includes('ais-dev-')
+    request.url.includes('?t=')
   ) {
+    event.respondWith(fetch(request));
     return;
   }
 

@@ -25,6 +25,7 @@ import { PWAInstallModal } from './components/PWAInstallModal';
 import { DataSyncModal } from './components/DataSyncModal';
 import { AppIconCustomizerModal } from './components/AppIconCustomizerModal';
 import { initPWAConfigOnLoad, getCustomIconUrl, getCustomAppTitle } from './utils/pwaIconUtils';
+import { useGlobalModalScrollLock } from './utils/useGlobalModalScrollLock';
 import { FirebaseSyncService } from './lib/firebaseSync';
 import { getStoreQueryParam } from './utils/accountingEngine';
 
@@ -96,6 +97,9 @@ const INITIAL_USERS: User[] = [
 ];
 
 export default function App() {
+  // Lock background screen and prevent rubber-banding/scroll chaining whenever any modal/popup is open
+  useGlobalModalScrollLock();
+
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
 

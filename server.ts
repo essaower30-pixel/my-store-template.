@@ -13,6 +13,40 @@ async function startServer() {
 
   // Increase payload limit for base64 product images
   app.use(express.json({ limit: "15mb" }));
+
+  // Serve sw.js: in development, return self-unregistering worker to prevent duplicate React instances
+  app.get("/sw.js", (req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Service-Worker-Allowed", "/");
+    
+    const isProd = process.env.NODE_ENV === "production";
+    if (!isProd) {
+      return res.send(`
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', (event) => {
+          event.waitUntil(
+            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+              .then(() => self.registration.unregister())
+              .then(() => self.clients.claim())
+          );
+        });
+      `);
+    }
+
+    const swPath = path.join(process.cwd(), "dist", "sw.js");
+    if (fs.existsSync(swPath)) {
+      return res.sendFile(swPath);
+    }
+    const publicSw = path.join(process.cwd(), "public", "sw.js");
+    if (fs.existsSync(publicSw)) {
+      return res.sendFile(publicSw);
+    }
+    return res.status(404).send("Not found");
+  });
+
   app.use(express.static(path.join(process.cwd(), "public")));
 
   // Dynamic PWA Manifest Route
@@ -101,6 +135,7 @@ async function startServer() {
       background_color: "#0f172a",
       theme_color: "#059669",
       display: "standalone",
+      display_override: ["standalone", "minimal-ui"],
       orientation: "portrait",
       lang: "ar",
       dir: "rtl"
@@ -920,6 +955,7 @@ ${productListFormatted}
       "background_color": "#0f172a",
       "theme_color": "#059669",
       "display": "standalone",
+      "display_override": ["standalone", "minimal-ui"],
       "orientation": "portrait",
       "lang": "ar",
       "dir": "rtl"
@@ -945,25 +981,6 @@ ${productListFormatted}
     }
 
     res.json(manifestData);
-  });
-
-  // Serve sw.js with proper headers so PWA installability criteria are satisfied
-  app.get("/sw.js", (req, res) => {
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Expires", "0");
-    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-    res.setHeader("Service-Worker-Allowed", "/");
-    
-    const swPath = path.join(process.cwd(), "dist", "sw.js");
-    if (fs.existsSync(swPath)) {
-      return res.sendFile(swPath);
-    }
-    const publicSw = path.join(process.cwd(), "public", "sw.js");
-    if (fs.existsSync(publicSw)) {
-      return res.sendFile(publicSw);
-    }
-    return res.status(404).send("Not found");
   });
 
   // Vite middleware for development

@@ -16,11 +16,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({ isOpen, onClos
 
   const getDynamicInstallUrl = () => {
     if (typeof window === 'undefined') return '';
-    let origin = window.location.origin;
-    if (origin.includes('ais-dev-')) {
-      origin = origin.replace('ais-dev-', 'ais-pre-');
-    }
-    return origin + window.location.search;
+    return window.location.href;
   };
 
   const handleCopyLink = () => {

@@ -125,7 +125,14 @@ export function updatePWAConfig(iconUrl: string, title: string): void {
       manifestLink.rel = 'manifest';
       document.head.appendChild(manifestLink);
     }
-    manifestLink.href = manifestUrl;
+    
+    // Only override manifest URL if a custom non-default icon was explicitly chosen
+    const isCustom = iconUrl && iconUrl !== '/icon.jpg' && iconUrl !== '/icon.png' && !iconUrl.includes('icon-192') && !iconUrl.includes('icon-512');
+    if (isCustom) {
+      manifestLink.href = manifestUrl;
+    } else {
+      manifestLink.href = '/manifest.json';
+    }
 
     // Dispatch custom event to sync React state live across header, settings and sidebar
     window.dispatchEvent(new CustomEvent('pwa-config-changed', { detail: { iconUrl, title } }));

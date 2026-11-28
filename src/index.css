@@ -1,1 +1,40 @@
 @import "tailwindcss";
+
+/* Prevent background rubber-banding and scroll chaining globally */
+html, body {
+  overscroll-behavior-y: none;
+}
+
+/* Absolute background lock when any modal or popup is active */
+html.modal-open,
+body.modal-open {
+  overflow: hidden !important;
+  height: 100% !important;
+  overscroll-behavior: none !important;
+  touch-action: none !important;
+}
+
+/* Modal overlays and backdrops must strictly contain their scroll */
+div[class*="fixed"][class*="inset-0"] {
+  touch-action: none;
+  overscroll-behavior: contain !important;
+}
+
+/* Allow interaction inside the actual modal dialog card */
+div[class*="fixed"][class*="inset-0"] > div,
+div[class*="fixed"][class*="inset-0"] [role="dialog"],
+div[class*="fixed"][class*="inset-0"] .bg-white,
+div[class*="fixed"][class*="inset-0"] .bg-slate-900,
+div[class*="fixed"][class*="inset-0"] .bg-indigo-950 {
+  touch-action: auto;
+  overscroll-behavior: contain !important;
+}
+
+/* Scrollable containers inside modals */
+div[class*="fixed"][class*="inset-0"] .overflow-y-auto,
+div[class*="fixed"][class*="inset-0"] .overflow-auto,
+div[class*="fixed"][class*="inset-0"] form {
+  touch-action: pan-y !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch;
+}
