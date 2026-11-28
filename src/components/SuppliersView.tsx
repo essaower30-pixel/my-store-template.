@@ -25,7 +25,8 @@ import {
   Camera,
   Barcode,
   Copy,
-  CheckCircle2
+  CheckCircle2,
+  ShoppingCart
 } from 'lucide-react';
 import { Supplier, PurchaseInvoice, PaymentVoucher, ShopSettings, Product, ProductCategory } from '../types/accounting';
 import { calculateSupplierBalance } from '../utils/accountingEngine';
@@ -47,6 +48,7 @@ interface SuppliersViewProps {
   onUpdateSupplier?: (supplier: Supplier) => void;
   onDeleteSupplier?: (supplierId: string) => void;
   onAddDisbursementVoucher: (voucher: PaymentVoucher) => void;
+  onOpenPurchaseForSupplier?: (supplierId: string) => void;
 }
 
 export const SuppliersView: React.FC<SuppliersViewProps> = ({
@@ -60,7 +62,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onAddSupplier,
   onUpdateSupplier,
   onDeleteSupplier,
-  onAddDisbursementVoucher
+  onAddDisbursementVoucher,
+  onOpenPurchaseForSupplier
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showAddSupplierModal, setShowAddSupplierModal] = useState(false);
@@ -475,6 +478,17 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   >
                     <Plus className="w-4 h-4 text-emerald-600" />
                     <span>إضافة صنف من هذا المورد</span>
+                  </button>
+                )}
+
+                {onOpenPurchaseForSupplier && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPurchaseForSupplier(sup.id)}
+                    className="w-full py-2 bg-sky-600 hover:bg-sky-700 text-white font-extrabold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>تسجيل فاتورة شراء من هذا المورد</span>
                   </button>
                 )}
 

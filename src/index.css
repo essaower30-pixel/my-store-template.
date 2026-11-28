@@ -33,3 +33,11 @@ div[class*="fixed"][class*="inset-0"] form {
   overscroll-behavior: contain !important;
   -webkit-overflow-scrolling: touch;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

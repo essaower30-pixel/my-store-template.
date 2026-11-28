@@ -15,7 +15,8 @@ import {
   Crown,
   Tag,
   AlertTriangle,
-  Trash2
+  Trash2,
+  ShoppingBag
 } from 'lucide-react';
 import { Customer, SalesInvoice, PaymentVoucher, ShopSettings } from '../types/accounting';
 import { calculateCustomerBalance } from '../utils/accountingEngine';
@@ -33,6 +34,7 @@ interface CustomersViewProps {
   onUpdateCustomer?: (customer: Customer) => void;
   onDeleteCustomer?: (customerId: string) => void;
   onAddReceiptVoucher: (voucher: PaymentVoucher) => void;
+  onOpenSaleForCustomer?: (customerId: string) => void;
 }
 
 export const CustomersView: React.FC<CustomersViewProps> = ({
@@ -43,7 +45,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   onAddCustomer,
   onUpdateCustomer,
   onDeleteCustomer,
-  onAddReceiptVoucher
+  onAddReceiptVoucher,
+  onOpenSaleForCustomer
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
@@ -416,6 +419,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {onOpenSaleForCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSaleForCustomer(cust.id)}
+                      className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 border border-indigo-200/70"
+                    >
+                      <ShoppingBag className="w-4 h-4 text-indigo-600" />
+                      <span>إصدار فاتورة بيع لهذا الزبون</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {

@@ -1,109 +1,69 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Store, 
-  Search, 
-  AlertTriangle, 
-  Users, 
-  Receipt, 
-  Download, 
-  Upload, 
-  RefreshCw,
-  Plus,
+import {
+  Store,
+  Search,
+  LayoutDashboard,
+  Users,
+  Truck,
+  FolderTree,
   BookOpen,
+  Download,
+  Upload,
+  RefreshCw,
   Maximize,
   Minimize,
-  Smartphone,
-  WifiOff,
-  Sparkles,
-  ShieldCheck,
-  Settings,
-  Lock,
-  Cloud,
-  CloudCheck,
-  CloudOff,
+  MoreVertical,
   RotateCcw
 } from 'lucide-react';
 import { ShopSettings, Product, SalesInvoice, Customer, Supplier, PurchaseInvoice, User } from '../types/accounting';
 import { GlobalQuickSearchModal } from './GlobalQuickSearchModal';
+import { TabType } from './Sidebar';
 
 interface HeaderProps {
+  activeTab: TabType;
+  setActiveTab: (tab: TabType) => void;
   settings: ShopSettings;
   products: Product[];
   salesInvoices: SalesInvoice[];
   customers: Customer[];
   suppliers?: Supplier[];
   purchaseInvoices?: PurchaseInvoice[];
-  onOpenQuickSale: () => void;
-  onOpenQuickPurchase: () => void;
-  onOpenQuickVoucher: () => void;
-  onOpenManual?: () => void;
-  onOpenPWA?: () => void;
-  onOpenAppIconCustomizer?: () => void;
-  onOpenDataSync?: () => void;
+  lowStockCount: number;
+  pendingReceivablesCount: number;
   onResetData: () => void;
   onExportData: () => void;
   onImportData: (e: React.ChangeEvent<HTMLInputElement>) => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
-  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   currentUser?: User | null;
-  onOpenSwitchUser?: () => void;
-  onNavigateToTab?: (tab: string) => void;
-  onLogout?: () => void;
+  onForceRefreshApp: () => void;
+  isRefreshingApp?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  activeTab,
+  setActiveTab,
   settings,
   products,
   salesInvoices = [],
   customers,
   suppliers = [],
   purchaseInvoices = [],
-  onOpenQuickSale,
-  onOpenQuickPurchase,
-  onOpenQuickVoucher,
-  onOpenManual,
-  onOpenPWA,
-  onOpenAppIconCustomizer,
-  onOpenDataSync,
+  lowStockCount,
+  pendingReceivablesCount,
   onResetData,
   onExportData,
   onImportData,
   searchQuery,
   setSearchQuery,
-  syncStatus,
   currentUser,
-  onOpenSwitchUser,
-  onNavigateToTab,
-  onLogout
+  onForceRefreshApp,
+  isRefreshingApp = false
 }) => {
-  // Count low stock items
-  const lowStockCount = products.filter(p => p.stock <= p.minStockAlert).length;
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showShopMenu, setShowShopMenu] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() => typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [storeLabel, setStoreLabel] = useState<string>('');
-  const [isRefreshingApp, setIsRefreshingApp] = useState(false);
-
-  const handleForceRefreshApp = async () => {
-    if (isRefreshingApp) return;
-    setIsRefreshingApp(true);
-    try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((key) => caches.delete(key)));
-      }
-      if ('serviceWorker' in navigator) {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(registrations.map((reg) => reg.unregister()));
-      }
-    } catch (err) {
-      console.warn('Cache cleanup notice:', err);
-    } finally {
-      window.location.reload();
-    }
-  };
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -111,334 +71,268 @@ export const Header: React.FC<HeaderProps> = ({
       const storeId = urlParams.get('store');
       if (storeId) {
         const num = storeId.split('_')[1];
-        setStoreLabel(num ? `الفرع #${num}` : 'فرع مستقل');
+        setStoreLabel(num ? `فرع ${num}` : 'فرع');
       } else {
         setStoreLabel('');
       }
     }
   }, []);
 
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().then(() => {
-        setIsFullscreen(true);
-      }).catch((err) => {
-        console.error('Fullscreen request failed', err);
-      });
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().then(() => {
-          setIsFullscreen(false);
-        });
-      }
+      document.documentElement
+        .requestFullscreen()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
+    } else if (document.exitFullscreen) {
+      document
+        .exitFullscreen()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
     }
   };
 
+  const canAccess = (tab: TabType): boolean => {
+    if (!currentUser || !currentUser.permissions) return true;
+    if (tab === 'settings' || tab === 'users') return currentUser.role === 'admin';
+    const key = tab as keyof User['permissions'];
+    return currentUser.permissions[key] !== false;
+  };
+
+  // Ordered per user request: Customers (Sales) -> Suppliers (Purchases & Products) -> Home -> Accounts -> Journal
+  const suppliersLandingTab: TabType = canAccess('suppliers')
+    ? 'suppliers'
+    : canAccess('purchases')
+    ? 'purchases'
+    : 'products';
+
+  const allNavItems: {
+    id: TabType;
+    matchTabs?: TabType[];
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+    alert?: boolean;
+    visible: boolean;
+  }[] = [
+    {
+      id: canAccess('customers') ? 'customers' : 'pos',
+      matchTabs: ['customers', 'pos'],
+      label: 'الزبائن',
+      icon: <Users className="w-4 h-4 shrink-0" />,
+      count: pendingReceivablesCount > 0 ? pendingReceivablesCount : undefined,
+      visible: canAccess('customers') || canAccess('pos')
+    },
+    {
+      id: suppliersLandingTab,
+      matchTabs: ['suppliers', 'purchases', 'products'],
+      label: 'الموردين',
+      icon: <Truck className="w-4 h-4 shrink-0" />,
+      count: lowStockCount > 0 ? lowStockCount : undefined,
+      alert: lowStockCount > 0,
+      visible: canAccess('suppliers') || canAccess('purchases') || canAccess('products')
+    },
+    {
+      id: 'dashboard',
+      label: 'الرئيسية',
+      icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
+      visible: canAccess('dashboard')
+    },
+    {
+      id: 'chartOfAccounts',
+      label: 'الحسابات',
+      icon: <FolderTree className="w-4 h-4 shrink-0" />,
+      visible: canAccess('chartOfAccounts')
+    },
+    {
+      id: 'journal',
+      label: 'القيود',
+      icon: <BookOpen className="w-4 h-4 shrink-0" />,
+      visible: canAccess('journal')
+    }
+  ];
+
+  const topNavItems = allNavItems.filter((item) => item.visible);
+
   return (
-    <header className="bg-white border-b border-gray-200/80 sticky top-0 z-30 shadow-xs">
-      <div className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-        
-        {/* Shop Brand & Title */}
-        <div className="flex items-center gap-3">
+    <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+      {/* Row 1: Compact Brand + Quick Search + Overflow Tools */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('dashboard')}
+          className="flex items-center gap-2 min-w-0 text-right cursor-pointer group"
+        >
+          {settings.logoUrl ? (
+            <img
+              src={settings.logoUrl}
+              alt={settings.shopName}
+              className="w-8 h-8 rounded-xl object-cover border border-slate-200 shrink-0"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-xl bg-indigo-950 text-indigo-200 flex items-center justify-center shrink-0">
+              <Store className="w-4 h-4" />
+            </div>
+          )}
+          <div className="min-w-0 flex items-center gap-1.5">
+            <span className="font-extrabold text-indigo-950 text-sm sm:text-base truncate max-w-[200px] sm:max-w-[320px] group-hover:text-indigo-700 transition-colors">
+              {settings.shopName}
+            </span>
+            {storeLabel && (
+              <span className="text-[11px] text-slate-400 font-bold whitespace-nowrap shrink-0">
+                · {storeLabel}
+              </span>
+            )}
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsSearchModalOpen(true)}
+            className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+            title="البحث السريع الشامل"
+            aria-label="البحث السريع"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
+          {/* Overflow Tools Menu */}
           <div className="relative">
             <button
-              onClick={() => setShowShopMenu(!showShopMenu)}
-              className="w-10 h-10 rounded-2xl bg-indigo-950 hover:bg-indigo-900 flex items-center justify-center text-indigo-300 shadow-md cursor-pointer transition-all active:scale-95 focus:outline-none"
-              title="إدارة المحل"
+              type="button"
+              onClick={() => setShowMoreMenu((prev) => !prev)}
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+              title="أدوات إضافية"
+              aria-label="المزيد من الأدوات"
             >
-              <Store className="w-5 h-5 text-indigo-300" />
+              <MoreVertical className="w-4 h-4" />
             </button>
-            {showShopMenu && (
+
+            {showMoreMenu && (
               <>
-                <div 
-                  className="fixed inset-0 z-40" 
-                  onClick={() => setShowShopMenu(false)} 
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowMoreMenu(false)}
                 />
-                <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 py-1.5 animate-fade-in text-right">
+                <div className="absolute left-0 mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-2 z-50 text-right animate-in fade-in duration-150">
                   <button
+                    type="button"
                     onClick={() => {
-                      onNavigateToTab?.('users');
-                      setShowShopMenu(false);
+                      toggleFullscreen();
+                      setShowMoreMenu(false);
                     }}
-                    className="w-full px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-bold cursor-pointer transition-colors"
+                    className="w-full px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
                   >
-                    <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                    <span>إدارة المستخدمين</span>
+                    {isFullscreen ? (
+                      <Minimize className="w-4 h-4 text-slate-600 shrink-0" />
+                    ) : (
+                      <Maximize className="w-4 h-4 text-slate-600 shrink-0" />
+                    )}
+                    <span>{isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}</span>
                   </button>
+
                   <button
+                    type="button"
+                    disabled={isRefreshingApp}
                     onClick={() => {
-                      onNavigateToTab?.('settings');
-                      setShowShopMenu(false);
+                      onForceRefreshApp();
+                      setShowMoreMenu(false);
                     }}
-                    className="w-full px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-bold cursor-pointer transition-colors"
+                    className="w-full px-4 py-2.5 text-xs font-bold text-sky-700 hover:bg-sky-50 flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Settings className="w-4 h-4 text-emerald-600" />
-                    <span>إعدادات المحل</span>
+                    <RefreshCw className={`w-4 h-4 shrink-0 ${isRefreshingApp ? 'animate-spin' : ''}`} />
+                    <span>تحديث التطبيق</span>
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportData();
+                      setShowMoreMenu(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>تصدير نسخة احتياطية</span>
+                  </button>
+
+                  <label className="w-full px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer">
+                    <Upload className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>استعادة نسخة احتياطية</span>
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => {
+                        onImportData(e);
+                        setShowMoreMenu(false);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetData();
+                      setShowMoreMenu(false);
+                    }}
+                    className="w-full px-4 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>إعادة ضبط البيانات</span>
                   </button>
                 </div>
               </>
             )}
           </div>
-          <div>
-            <h1 className="font-bold text-indigo-950 text-base sm:text-lg leading-tight flex items-center gap-2">
-              {settings.shopName}
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold border border-indigo-100">
-                {settings.activityType}
-              </span>
-              {storeLabel && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold border border-emerald-200">
-                  {storeLabel}
-                </span>
-              )}
-            </h1>
-            <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-              <span>هاتف: {settings.phone}</span>
-              <span>•</span>
-              <span className="font-mono">العملة: {settings.currencySymbol}</span>
-            </p>
-          </div>
         </div>
-
-        {/* Search & Actions Bar */}
-        <div className="flex items-center flex-wrap gap-2 sm:gap-3">
-          {/* Quick Search - Bento Pill Search */}
-          <div className="relative min-w-[200px] max-w-xs">
-            <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="البحث السريع الشامل..."
-              value={searchQuery}
-              onClick={() => setIsSearchModalOpen(true)}
-              onFocus={() => setIsSearchModalOpen(true)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setIsSearchModalOpen(true);
-              }}
-              className="w-full pr-10 pl-4 py-2 text-xs rounded-full border border-gray-200 bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-xs transition-all cursor-pointer"
-            />
-          </div>
-
-          {/* User Manual Button */}
-          {onOpenManual && (
-            <button
-              onClick={onOpenManual}
-              className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-2 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              title="عرض وطباعة دليل استخدام البرنامج"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>دليل الاستخدام</span>
-            </button>
-          )}
-
-          {/* Quick Action Buttons */}
-          <button
-            onClick={onOpenQuickSale}
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            title="فاتورة بيع جديدة"
-          >
-            <Plus className="w-4 h-4" />
-            <span>بيع جديد</span>
-          </button>
-
-          <button
-            onClick={onOpenQuickPurchase}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-indigo-950 border border-gray-200 px-3.5 py-2 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            title="فاتورة شراء جديدة"
-          >
-            <Receipt className="w-4 h-4 text-indigo-600" />
-            <span className="hidden sm:inline">فاتورة شراء</span>
-          </button>
-
-          <button
-            onClick={onOpenQuickVoucher}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-indigo-950 border border-gray-200 px-3.5 py-2 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            title="سند قبض / صرف"
-          >
-            <Users className="w-4 h-4 text-amber-600" />
-            <span className="hidden sm:inline">سند مالِي</span>
-          </button>
-
-          {/* Alerts Badge */}
-          {lowStockCount > 0 && (
-            <div className="flex items-center gap-2 bg-white border border-gray-200 px-3.5 py-2 rounded-full shadow-xs" title="أصناف قاربت على الانتهاء">
-              <span className="w-2.5 h-2.5 bg-rose-500 rounded-full animate-pulse"></span>
-              <span className="text-xs font-bold text-slate-700">التحذيرات ({lowStockCount})</span>
-            </div>
-          )}
-
-          {/* Connection Status & Firebase Cloud Indicator */}
-          {syncStatus && (
-            <button 
-              type="button"
-              onClick={onOpenDataSync}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                syncStatus === 'synced' 
-                  ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 shadow-xs' 
-                  : syncStatus === 'syncing'
-                  ? 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900 animate-pulse shadow-xs'
-                  : syncStatus === 'error'
-                  ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800 animate-pulse shadow-xs'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800 shadow-xs'
-              }`}
-              title="سحابة Google Firebase Firestore - انقر لفتح مركز المزامنة السحابية"
-            >
-              {syncStatus === 'synced' ? (
-                <CloudCheck className="w-4 h-4 text-sky-600 shrink-0" />
-              ) : syncStatus === 'syncing' ? (
-                <Cloud className="w-4 h-4 text-amber-600 animate-bounce shrink-0" />
-              ) : syncStatus === 'error' ? (
-                <CloudOff className="w-4 h-4 text-rose-600 shrink-0" />
-              ) : (
-                <Cloud className="w-4 h-4 text-slate-500 shrink-0" />
-              )}
-              <span className={`w-2 h-2 rounded-full ${
-                syncStatus === 'synced' 
-                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse' 
-                  : syncStatus === 'syncing'
-                  ? 'bg-amber-500'
-                  : syncStatus === 'error'
-                  ? 'bg-rose-500'
-                  : 'bg-slate-400'
-              }`}></span>
-              <span>
-                {syncStatus === 'synced' && 'سحابة Firebase: متصل ومزامن ✓'}
-                {syncStatus === 'syncing' && 'جاري المزامنة السحابية...'}
-                {syncStatus === 'error' && 'مشكلة بالمزامنة (مؤقت)'}
-                {syncStatus === 'idle' && 'سحابة Firebase جاهزة'}
-              </span>
-            </button>
-          )}
-
-          <button 
-            type="button"
-            onClick={onOpenPWA}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-              isOnline 
-                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200' 
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 animate-pulse'
-            }`}
-            title="انقر هنا للتثبيت على الموبايل والعمل بدون إنترنت"
-          >
-            <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
-            <span>{isOnline ? 'شغال أوفلاين' : 'بدون نت (شغال)'}</span>
-            <Smartphone className="w-3.5 h-3.5 text-indigo-600 mr-0.5" />
-          </button>
-
-          {/* App Icon Customizer Button */}
-          {onOpenAppIconCustomizer && (
-            <button
-              type="button"
-              onClick={onOpenAppIconCustomizer}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 text-white px-3.5 py-1.5 rounded-full text-xs font-black shadow-md border border-emerald-400/40 transition-all cursor-pointer transform active:scale-95 shrink-0"
-              title="تخصيص وتغيير أيقونة واسم التطبيق على الشاشة الرئيسية للموبايل (PWA)"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-200 animate-pulse" />
-              <span>✨ تخصيص أيقونة التطبيق</span>
-            </button>
-          )}
-
-          {/* Dedicated Optional Data Sync Button */}
-          {onOpenDataSync && (
-            <button
-              onClick={onOpenDataSync}
-              className="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 px-3 py-1.5 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              title="مزامنة وتخزين البيانات وحفظ نسخة احتياطية أوفلاين"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-indigo-600 animate-spin-slow" />
-              <span>مزامنة البيانات</span>
-            </button>
-          )}
-
-          {/* User Switcher Pill */}
-          {currentUser && onOpenSwitchUser && (
-            <div className="flex items-center gap-1.5 mr-1.5 shrink-0">
-              <button
-                onClick={onOpenSwitchUser}
-                className="flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-200 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                title="تبديل مستخدم النظام"
-              >
-                <div className="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] font-black">
-                  {currentUser.name.charAt(0)}
-                </div>
-                <div className="text-right">
-                  <div className="font-extrabold text-[10px] leading-none">{currentUser.name}</div>
-                  <div className="text-[8px] text-indigo-600 leading-none mt-0.5">
-                    {currentUser.role === 'admin' ? 'مدير' : currentUser.role === 'accountant' ? 'محاسب' : 'بائع'}
-                  </div>
-                </div>
-              </button>
-              {onLogout && (
-                <button
-                  onClick={onLogout}
-                  className="p-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 rounded-full transition-all cursor-pointer transform active:scale-90 shadow-2xs"
-                  title="تسجيل الخروج وقفل الشاشة"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Export / Backup & Refresh / Fullscreen Options */}
-          <div className="flex items-center border-r border-gray-200 pr-2 mr-1 gap-1">
-            <button
-              type="button"
-              onClick={handleForceRefreshApp}
-              disabled={isRefreshingApp}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-full text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
-              title="تحديث التطبيق وجلب أحدث التعديلات (دون المساس بالبيانات)"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingApp ? 'animate-spin' : ''}`} />
-              <span>تحديث</span>
-            </button>
-
-            <button
-              onClick={toggleFullscreen}
-              className="p-2 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-full transition-colors cursor-pointer"
-              title={isFullscreen ? 'الخروج من الشاشة الكاملة' : 'ملء الشاشة (Full Screen)'}
-            >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-            </button>
-
-            <button
-              onClick={onExportData}
-              className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-colors"
-              title="تصدير نسخة احتياطية (JSON)"
-            >
-              <Download className="w-4 h-4" />
-            </button>
-
-            <label
-              className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
-              title="استعادة نسخة احتياطية"
-            >
-              <Upload className="w-4 h-4" />
-              <input type="file" accept=".json" onChange={onImportData} className="hidden" />
-            </label>
-
-            <button
-              onClick={onResetData}
-              className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-full transition-colors cursor-pointer"
-              title="إعادة ضبط البيانات الافتراضية"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
-
-        </div>
-
       </div>
+
+      {/* Row 2: Clean Top Navigation Toolbar (Customers -> Suppliers -> Home -> Products -> Accounts -> Journal) */}
+      <nav
+        aria-label="شريط الأدوات العلوي"
+        className="border-t border-slate-100 bg-slate-50/70"
+      >
+        <div className="max-w-7xl mx-auto px-2 sm:px-5 flex items-center gap-1 overflow-x-auto no-scrollbar h-10">
+          {topNavItems.map((item) => {
+            const isActive = item.matchTabs
+              ? item.matchTabs.includes(activeTab)
+              : activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`h-full px-3 flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'border-indigo-600 text-indigo-700 font-extrabold bg-white/85'
+                    : 'border-transparent text-slate-600 hover:text-indigo-900 hover:bg-white/50 font-bold'
+                }`}
+              >
+                <span className={isActive ? 'text-indigo-600' : 'text-slate-500'}>
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+                {item.count !== undefined && (
+                  <span
+                    className={`text-[10px] font-black tabular-nums ${
+                      item.alert ? 'text-rose-600' : 'text-indigo-600'
+                    }`}
+                  >
+                    ({item.count})
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <GlobalQuickSearchModal
         isOpen={isSearchModalOpen}

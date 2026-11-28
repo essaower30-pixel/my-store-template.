@@ -25,7 +25,8 @@ import {
   Edit3,
   Users,
   Keyboard,
-  KeyboardOff
+  KeyboardOff,
+  UserPlus
 } from 'lucide-react';
 import { Product, Customer, SalesInvoice, InvoiceItem, ShopSettings } from '../types/accounting';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
@@ -42,6 +43,9 @@ interface SalesPOSViewProps {
   onDeleteSalesInvoice?: (invoiceId: string) => void;
   onSelectInvoiceForPrint: (invoice: SalesInvoice) => void;
   onAddProduct?: (prod: Product) => void;
+  onAddCustomer?: (cust: Customer) => void;
+  preselectedCustomerId?: string | null;
+  onClearPreselectedCustomer?: () => void;
 }
 
 export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
@@ -52,7 +56,10 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
   onSaveSalesInvoice,
   onDeleteSalesInvoice,
   onSelectInvoiceForPrint,
-  onAddProduct
+  onAddProduct,
+  onAddCustomer,
+  preselectedCustomerId,
+  onClearPreselectedCustomer
 }) => {
   const products = (rawProducts || []).filter(p => p && p.id);
 
@@ -95,6 +102,14 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
   const [quickAddUnit, setQuickAddUnit] = useState<string>('قطعة');
   const [quickAddStock, setQuickAddStock] = useState<number>(50);
 
+  // Quick Add Customer inline state
+  const [showInlineCustomerForm, setShowInlineCustomerForm] = useState<boolean>(false);
+  const [newCustName, setNewCustName] = useState<string>('');
+  const [newCustPhone, setNewCustPhone] = useState<string>('');
+  const [newCustCategory, setNewCustCategory] = useState<'retail' | 'wholesale' | 'vip'>('retail');
+  const [newCustCreditLimit, setNewCustCreditLimit] = useState<string>('2000');
+  const [inlineCustNotice, setInlineCustNotice] = useState<string | null>(null);
+
   // Keep focus automation state
   const [isKeepFocus, setIsKeepFocus] = useState<boolean>(true);
   const [isKeyboardEnabled, setIsKeyboardEnabled] = useState<boolean>(false);
@@ -102,6 +117,45 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
   const lastAnyScanTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (preselectedCustomerId) {
+      const target = customers.find(c => c.id === preselectedCustomerId);
+      if (target) {
+        setSelectedCustomer(target);
+        setSelectedDelegate('');
+      }
+      onClearPreselectedCustomer?.();
+    }
+  }, [preselectedCustomerId, customers, onClearPreselectedCustomer]);
+
+  const handleCreateInlineCustomer = () => {
+    const cleanName = newCustName.trim();
+    if (!cleanName || !onAddCustomer) {
+      setInlineCustNotice('يرجى إدخال اسم الزبون الجديد.');
+      return;
+    }
+    const newCust: Customer = {
+      id: `cust-${Date.now()}`,
+      code: `CUST-0${customers.length + 1}`,
+      name: cleanName,
+      phone: newCustPhone.trim(),
+      category: newCustCategory,
+      creditLimit: Number(newCustCreditLimit) || 0,
+      openingBalance: 0,
+      rating: 5
+    };
+    onAddCustomer(newCust);
+    setSelectedCustomer(newCust);
+    setSelectedDelegate('');
+    setNewCustName('');
+    setNewCustPhone('');
+    setNewCustCategory('retail');
+    setNewCustCreditLimit('2000');
+    setShowInlineCustomerForm(false);
+    setInlineCustNotice(`تم إضافة الزبون "${newCust.name}" واختياره للفاتورة.`);
+    setTimeout(() => setInlineCustNotice(null), 3500);
+  };
 
   // Programmatic focus on mount
   useEffect(() => {
@@ -921,23 +975,39 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
             </span>
           </div>
 
-          {/* Customer Selector & Category Badge */}
+          {/* Customer Selector & Inline New Customer */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-[11px] font-bold text-slate-600">الزبون / العميل *</label>
-              {selectedCustomer?.category === 'vip' && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-md">
-                  <Crown className="w-3 h-3 text-purple-600" />
-                  <span>عميل VIP</span>
-                </span>
-              )}
-              {selectedCustomer?.category === 'wholesale' && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
-                  <Tag className="w-3 h-3 text-sky-600" />
-                  <span>زبون جملة</span>
-                </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="block text-[11px] font-bold text-slate-600">الزبون / العميل *</label>
+                {selectedCustomer?.category === 'vip' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-md">
+                    <Crown className="w-3 h-3 text-purple-600" />
+                    <span>عميل VIP</span>
+                  </span>
+                )}
+                {selectedCustomer?.category === 'wholesale' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
+                    <Tag className="w-3 h-3 text-sky-600" />
+                    <span>زبون جملة</span>
+                  </span>
+                )}
+              </div>
+              {onAddCustomer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInlineCustomerForm(prev => !prev);
+                    setInlineCustNotice(null);
+                  }}
+                  className="text-[11px] font-extrabold text-emerald-700 hover:text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{showInlineCustomerForm ? 'إخفاء' : 'زبون جديد'}</span>
+                </button>
               )}
             </div>
+
             <select
               value={selectedCustomer?.id || ''}
               onChange={(e) => {
@@ -955,6 +1025,80 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
                 </option>
               ))}
             </select>
+
+            {inlineCustNotice && (
+              <div className="p-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-[11px] font-bold">
+                {inlineCustNotice}
+              </div>
+            )}
+
+            {showInlineCustomerForm && onAddCustomer && (
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                    <UserPlus className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>إضافة زبون جديد واختياره للفاتورة</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCustomerForm(false)}
+                    className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="اسم الزبون *"
+                    value={newCustName}
+                    onChange={(e) => setNewCustName(e.target.value)}
+                    className="p-2 border border-emerald-200 rounded-lg bg-white font-bold"
+                  />
+                  <input
+                    type="text"
+                    placeholder="رقم الهاتف"
+                    value={newCustPhone}
+                    onChange={(e) => setNewCustPhone(e.target.value)}
+                    className="p-2 border border-emerald-200 rounded-lg bg-white font-mono"
+                  />
+                  <select
+                    value={newCustCategory}
+                    onChange={(e) => setNewCustCategory(e.target.value as 'retail' | 'wholesale' | 'vip')}
+                    className="p-2 border border-emerald-200 rounded-lg bg-white font-bold"
+                  >
+                    <option value="retail">تجزئة (عادي)</option>
+                    <option value="wholesale">زبون جملة</option>
+                    <option value="vip">عميل VIP</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="سقف الائتمان"
+                    value={newCustCreditLimit}
+                    onChange={(e) => setNewCustCreditLimit(e.target.value)}
+                    className="p-2 border border-emerald-200 rounded-lg bg-white font-mono"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCustomerForm(false)}
+                    className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 font-bold rounded-lg cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateInlineCustomer}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg cursor-pointer flex items-center gap-1"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>حفظ واختيار الزبون</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {selectedCustomer?.delegates && selectedCustomer.delegates.length > 0 && (
               <div className="space-y-1.5 mt-2.5 p-2.5 bg-emerald-50/40 border border-emerald-100/70 rounded-xl">

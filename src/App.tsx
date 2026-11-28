@@ -5,7 +5,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
-import { Sidebar, TabType } from './components/Sidebar';
+import { TabType } from './components/Sidebar';
+import { BottomToolbar } from './components/BottomToolbar';
 import { DashboardView } from './components/DashboardView';
 import { ChartOfAccountsView } from './components/ChartOfAccountsView';
 import { ProductsView } from './components/ProductsView';
@@ -102,6 +103,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
+  const [preselectedCustomerId, setPreselectedCustomerId] = useState<string | null>(null);
+  const [preselectedSupplierId, setPreselectedSupplierId] = useState<string | null>(null);
 
   // Persistent States
   const [settings, setSettings] = useState<ShopSettings>(() => {
@@ -272,6 +275,26 @@ export default function App() {
   const [showDataSyncModal, setShowDataSyncModal] = useState<boolean>(false);
   const [showAppIconModal, setShowAppIconModal] = useState<boolean>(false);
   const [showArchiveModal, setShowArchiveModal] = useState<boolean>(false);
+  const [isRefreshingApp, setIsRefreshingApp] = useState<boolean>(false);
+
+  const handleForceRefreshApp = async () => {
+    if (isRefreshingApp) return;
+    setIsRefreshingApp(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((reg) => reg.unregister()));
+      }
+    } catch (err) {
+      console.warn('Cache cleanup notice:', err);
+    } finally {
+      window.location.reload();
+    }
+  };
 
   // Trigger direct PWA Installation if possible, otherwise open manual modal
   const handleTriggerInstallApp = async () => {
@@ -1485,57 +1508,32 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-gray-900 overflow-x-hidden" dir="rtl">
 
-      {/* Top Header */}
+      {/* Top Toolbar */}
       <Header
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
         settings={settings}
         products={products}
         salesInvoices={salesInvoices}
         customers={customers}
         suppliers={suppliers}
         purchaseInvoices={purchaseInvoices}
-        onOpenQuickSale={() => setActiveTab('pos')}
-        onOpenQuickPurchase={() => setActiveTab('purchases')}
-        onOpenQuickVoucher={() => setActiveTab('journal')}
-        onOpenManual={() => setShowManualModal(true)}
-        onOpenPWA={handleTriggerInstallApp}
-        onOpenAppIconCustomizer={() => setShowAppIconModal(true)}
-        onOpenDataSync={() => setShowDataSyncModal(true)}
+        lowStockCount={lowStockCount}
+        pendingReceivablesCount={pendingReceivablesCount}
         onResetData={handleResetData}
         onExportData={handleExportData}
         onImportData={handleImportData}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
-        syncStatus={syncStatus}
         currentUser={currentUser}
-        onOpenSwitchUser={() => setShowSwitchUserModal(true)}
-        onNavigateToTab={(tab) => setActiveTab(tab)}
-        onLogout={() => {
-          setCurrentUser(null);
-          // Go back to default dashboard view to avoid being on restricted tab upon re-login
-          setActiveTab('dashboard');
-        }}
+        onForceRefreshApp={handleForceRefreshApp}
+        isRefreshingApp={isRefreshingApp}
       />
 
-      {/* Main Layout Area */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100vh-65px)]">
-        
-        {/* Navigation Sidebar */}
-        <Sidebar
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          lowStockCount={lowStockCount}
-          pendingReceivablesCount={pendingReceivablesCount}
-          pendingOrdersCount={orders.filter(o => o.status === 'pending').length}
-          onOpenDataSync={() => setShowDataSyncModal(true)}
-          onOpenAppIconCustomizer={() => setShowAppIconModal(true)}
-          onOpenPWA={handleTriggerInstallApp}
-          shopName={settings.shopName}
-          logoUrl={settings.logoUrl}
-          currentUser={currentUser}
-        />
-
+      {/* Main Layout Area (Clean workspace framed by Top & Bottom Toolbars) */}
+      <div className="flex-1 flex flex-col min-h-0">
         {/* Dynamic Content View */}
-        <main ref={mainContentRef} className="flex-1 bg-slate-50 overflow-y-auto pb-10">
+        <main ref={mainContentRef} className="flex-1 bg-slate-50 overflow-y-auto pb-20">
           
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -1559,6 +1557,85 @@ export default function App() {
             />
           )}
 
+          {(activeTab === 'customers' || activeTab === 'pos') && (
+            <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-2">
+              <div className="max-w-7xl mx-auto flex items-center gap-2">
+                {(!currentUser || currentUser.permissions?.customers !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('customers')}
+                    className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeTab === 'customers'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    دليل الزبائن والديون
+                  </button>
+                )}
+                {(!currentUser || currentUser.permissions?.pos !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('pos')}
+                    className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeTab === 'pos'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    المبيعات ونقطة البيع
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'suppliers' || activeTab === 'purchases' || activeTab === 'products') && (
+            <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-2">
+              <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+                {(!currentUser || currentUser.permissions?.suppliers !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('suppliers')}
+                    className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeTab === 'suppliers'
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    دليل الموردين والذمم
+                  </button>
+                )}
+                {(!currentUser || currentUser.permissions?.purchases !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('purchases')}
+                    className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeTab === 'purchases'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    فاتورة شراء وتوريد
+                  </button>
+                )}
+                {(!currentUser || currentUser.permissions?.products !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('products')}
+                    className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeTab === 'products'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    الأصناف والمخزون
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeTab === 'pos' && (
             <SalesPOSView
               products={products}
@@ -1569,6 +1646,9 @@ export default function App() {
               onDeleteSalesInvoice={handleDeleteSalesInvoice}
               onSelectInvoiceForPrint={(inv) => setPrintableInvoice(inv)}
               onAddProduct={handleAddProduct}
+              onAddCustomer={handleAddCustomer}
+              preselectedCustomerId={preselectedCustomerId}
+              onClearPreselectedCustomer={() => setPreselectedCustomerId(null)}
             />
           )}
 
@@ -1597,9 +1677,14 @@ export default function App() {
               purchaseInvoices={purchaseInvoices}
               suppliers={suppliers}
               products={products}
+              categoriesList={categories}
               settings={settings}
               onSavePurchaseInvoice={handleSavePurchaseInvoice}
               onDeletePurchaseInvoice={handleDeletePurchaseInvoice}
+              onAddSupplier={handleAddSupplier}
+              onAddProduct={handleAddProduct}
+              preselectedSupplierId={preselectedSupplierId}
+              onClearPreselectedSupplier={() => setPreselectedSupplierId(null)}
             />
           )}
 
@@ -1613,6 +1698,10 @@ export default function App() {
               onUpdateCustomer={handleUpdateCustomer}
               onDeleteCustomer={handleDeleteCustomer}
               onAddReceiptVoucher={handleAddVoucher}
+              onOpenSaleForCustomer={(custId) => {
+                setPreselectedCustomerId(custId);
+                setActiveTab('pos');
+              }}
             />
           )}
 
@@ -1629,6 +1718,10 @@ export default function App() {
               onUpdateSupplier={handleUpdateSupplier}
               onDeleteSupplier={handleDeleteSupplier}
               onAddDisbursementVoucher={handleAddVoucher}
+              onOpenPurchaseForSupplier={(supId) => {
+                setPreselectedSupplierId(supId);
+                setActiveTab('purchases');
+              }}
             />
           )}
 
@@ -1773,6 +1866,25 @@ export default function App() {
         />
       )}
 
+      {/* Bottom Settings & Account Toolbar */}
+      <BottomToolbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        syncStatus={syncStatus}
+        onOpenDataSync={() => setShowDataSyncModal(true)}
+        onOpenManual={() => setShowManualModal(true)}
+        onOpenAppIconCustomizer={() => setShowAppIconModal(true)}
+        onOpenPWA={handleTriggerInstallApp}
+        onOpenArchive={() => setShowArchiveModal(true)}
+        onOpenSwitchUser={() => setShowSwitchUserModal(true)}
+        onForceRefreshApp={handleForceRefreshApp}
+        isRefreshingApp={isRefreshingApp}
+        onLogout={() => {
+          setCurrentUser(null);
+          setActiveTab('dashboard');
+        }}
+        currentUser={currentUser}
+      />
     </div>
   );
 }

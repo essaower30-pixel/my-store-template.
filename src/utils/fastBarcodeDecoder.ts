@@ -1,7 +1,8 @@
 /**
- * Ultra-fast pure TypeScript 1D retail barcode decoder (EAN-13, UPC-A, EAN-8)
- * Uses adaptive local min/max thresholding so colored packaging borders, shadows,
- * flashlight reflections, and diagonal sunlight glare never break bar/space detection.
+ * Ultra-fast pure TypeScript 1D retail barcode decoder (EAN-13, UPC-A, EAN-8, Code-128)
+ * Uses multi-row averaged scanlines, adaptive local min/max thresholding across multiple bias levels,
+ * and strict GS1 / Modulo-103 checksums so colored borders, glare, flashlight reflections, and
+ * slight compression noise never block instant scanning.
  */
 
 const L_PATTERNS: number[][] = [
@@ -32,6 +33,32 @@ const FIRST_DIGIT_PARITIES = [
   'LGGLGL'
 ];
 
+// Standard Code-128 bar/space patterns (values 0..105, plus Stop = 106)
+const CODE128_PATTERNS: number[][] = [
+  [2,1,2,2,2,2],[2,2,2,1,2,2],[2,2,2,2,2,1],[1,2,1,2,2,3],[1,2,1,3,2,2],
+  [1,3,1,2,2,2],[1,2,2,2,1,3],[1,2,2,3,1,2],[1,3,2,2,1,2],[2,2,1,2,1,3],
+  [2,2,1,3,1,2],[2,3,1,2,1,2],[1,1,2,2,3,2],[1,2,2,1,3,2],[1,2,2,2,3,1],
+  [1,1,3,2,2,2],[1,2,3,1,2,2],[1,2,3,2,2,1],[2,2,3,2,1,1],[2,2,1,1,3,2],
+  [2,2,1,2,3,1],[2,1,3,2,1,2],[2,2,3,1,1,2],[3,1,2,1,3,1],[3,1,1,2,2,2],
+  [3,2,1,1,2,2],[3,2,1,2,2,1],[3,1,2,2,1,2],[3,2,2,1,1,2],[3,2,2,2,1,1],
+  [2,1,2,1,2,3],[2,1,2,3,2,1],[2,3,2,1,2,1],[1,1,1,3,2,3],[1,3,1,1,2,3],
+  [1,3,1,3,2,1],[1,1,2,3,1,3],[1,3,2,1,1,3],[1,3,2,3,1,1],[2,1,1,3,1,3],
+  [2,3,1,1,1,3],[2,3,1,3,1,1],[1,1,2,1,3,3],[1,1,2,3,3,1],[1,3,2,1,3,1],
+  [1,1,3,1,2,3],[1,1,3,3,2,1],[1,3,3,1,2,1],[3,1,3,1,2,1],[2,1,1,3,3,1],
+  [2,3,1,1,3,1],[2,1,3,1,1,3],[2,1,3,3,1,1],[2,1,3,1,3,1],[3,1,1,1,2,3],
+  [3,1,1,3,2,1],[3,3,1,1,2,1],[3,1,2,1,1,3],[3,1,2,3,1,1],[3,3,2,1,1,1],
+  [3,1,4,1,1,1],[2,2,1,4,1,1],[4,3,1,1,1,1],[1,1,1,2,2,4],[1,1,1,4,2,2],
+  [1,2,1,1,2,4],[1,2,1,4,2,1],[1,4,1,1,2,2],[1,4,1,2,2,1],[1,1,2,2,1,4],
+  [1,1,2,4,1,2],[1,2,2,1,1,4],[1,2,2,4,1,1],[1,4,2,1,1,2],[1,4,2,2,1,1],
+  [2,4,1,2,1,1],[2,2,1,1,1,4],[4,1,3,1,1,1],[2,4,1,1,1,2],[1,3,4,1,1,1],
+  [1,1,1,2,4,2],[1,2,1,1,4,2],[1,2,1,2,4,1],[1,1,4,2,1,2],[1,2,4,1,1,2],
+  [1,2,4,2,1,1],[4,1,1,2,1,2],[4,2,1,1,1,2],[4,2,1,2,1,1],[2,1,2,1,4,1],
+  [2,1,4,1,2,1],[4,1,2,1,2,1],[1,1,1,1,4,3],[1,1,1,3,4,1],[1,3,1,1,4,1],
+  [1,1,4,1,1,3],[1,1,4,3,1,1],[4,1,1,1,1,3],[4,1,1,3,1,1],[1,1,3,1,4,1],
+  [1,1,4,1,3,1],[3,1,1,1,4,1],[4,1,1,1,3,1],[2,1,1,4,1,2],[2,1,1,2,1,4],
+  [2,1,1,2,3,2]
+];
+
 interface DigitMatch {
   digit: number;
   err: number;
@@ -54,7 +81,7 @@ function matchDigit(runs: number[], offset: number, patterns: number[][]): Digit
       err += diff;
       if (diff > maxSingle) maxSingle = diff;
     }
-    if (maxSingle < 0.72 && err < bestErr) {
+    if (maxSingle < 0.78 && err < bestErr) {
       bestErr = err;
       bestDigit = d;
     }
@@ -75,7 +102,10 @@ function isValidGs1Checksum(digitsStr: string): boolean {
   return expected === digitsStr.charCodeAt(lastIdx) - 48;
 }
 
-function extractRunsAdaptive(lumRow: Uint8ClampedArray): { runs: number[]; colors: number[] } {
+function extractRunsAdaptive(
+  lumRow: Uint8ClampedArray,
+  bias: number = 0.5
+): { runs: number[]; colors: number[] } {
   const n = lumRow.length;
   const blockSize = Math.max(14, Math.floor(n / 24));
   const numBlocks = Math.ceil(n / blockSize);
@@ -113,7 +143,7 @@ function extractRunsAdaptive(lumRow: Uint8ClampedArray): { runs: number[]; color
       if (bMin[b + 1] < mn) mn = bMin[b + 1];
       if (bMax[b + 1] > mx) mx = bMax[b + 1];
     }
-    const thresh = mx - mn > 22 ? (mn + mx) * 0.5 : 128;
+    const thresh = mx - mn > 20 ? mn + (mx - mn) * bias : 128;
     const isDark = lumRow[i] < thresh ? 1 : 0;
 
     if (isDark === prevDark) {
@@ -142,15 +172,15 @@ function decodeRunsEan13(runs: number[], colors: number[]): { code: string; avgE
     const sAvg = (runs[i] + runs[i + 1] + runs[i + 2]) / 3;
     if (sAvg < 1.1) continue;
     if (
-      Math.abs(runs[i] - sAvg) > sAvg * 0.65 ||
-      Math.abs(runs[i + 1] - sAvg) > sAvg * 0.65 ||
-      Math.abs(runs[i + 2] - sAvg) > sAvg * 0.65
+      Math.abs(runs[i] - sAvg) > sAvg * 0.7 ||
+      Math.abs(runs[i + 1] - sAvg) > sAvg * 0.7 ||
+      Math.abs(runs[i + 2] - sAvg) > sAvg * 0.7
     ) {
       continue;
     }
 
-    // Left quiet zone check (must have clean white space before start guard)
-    if (i > 0 && runs[i - 1] < sAvg * 2.2) continue;
+    // Left quiet zone check
+    if (i > 0 && runs[i - 1] < sAvg * 1.8) continue;
 
     // Center guard (5 runs: W B W B W) at i + 27
     const mIdx = i + 27;
@@ -158,7 +188,7 @@ function decodeRunsEan13(runs: number[], colors: number[]): { code: string; avgE
     if (mAvg < 1.1) continue;
     let midOk = true;
     for (let k = 0; k < 5; k++) {
-      if (Math.abs(runs[mIdx + k] - mAvg) > mAvg * 0.65) {
+      if (Math.abs(runs[mIdx + k] - mAvg) > mAvg * 0.7) {
         midOk = false;
         break;
       }
@@ -169,18 +199,18 @@ function decodeRunsEan13(runs: number[], colors: number[]): { code: string; avgE
     const eIdx = i + 56;
     const eAvg = (runs[eIdx] + runs[eIdx + 1] + runs[eIdx + 2]) / 3;
     if (
-      Math.abs(runs[eIdx] - eAvg) > eAvg * 0.65 ||
-      Math.abs(runs[eIdx + 1] - eAvg) > eAvg * 0.65 ||
-      Math.abs(runs[eIdx + 2] - eAvg) > eAvg * 0.65
+      Math.abs(runs[eIdx] - eAvg) > eAvg * 0.7 ||
+      Math.abs(runs[eIdx + 1] - eAvg) > eAvg * 0.7 ||
+      Math.abs(runs[eIdx + 2] - eAvg) > eAvg * 0.7
     ) {
       continue;
     }
 
     // Right quiet zone check
-    if (eIdx + 3 < runs.length && runs[eIdx + 3] < eAvg * 2.2) continue;
+    if (eIdx + 3 < runs.length && runs[eIdx + 3] < eAvg * 1.8) continue;
 
     // Consistent module scale check between start and end
-    if (Math.abs(sAvg - eAvg) > Math.max(sAvg, eAvg) * 0.45) continue;
+    if (Math.abs(sAvg - eAvg) > Math.max(sAvg, eAvg) * 0.48) continue;
 
     let parityStr = '';
     let leftDigits = '';
@@ -237,20 +267,20 @@ function decodeRunsEan8(runs: number[], colors: number[]): { code: string; avgEr
     const sAvg = (runs[i] + runs[i + 1] + runs[i + 2]) / 3;
     if (sAvg < 1.2) continue;
     if (
-      Math.abs(runs[i] - sAvg) > sAvg * 0.6 ||
-      Math.abs(runs[i + 1] - sAvg) > sAvg * 0.6 ||
-      Math.abs(runs[i + 2] - sAvg) > sAvg * 0.6
+      Math.abs(runs[i] - sAvg) > sAvg * 0.65 ||
+      Math.abs(runs[i + 1] - sAvg) > sAvg * 0.65 ||
+      Math.abs(runs[i + 2] - sAvg) > sAvg * 0.65
     ) {
       continue;
     }
-    if (i > 0 && runs[i - 1] < sAvg * 2.5) continue;
+    if (i > 0 && runs[i - 1] < sAvg * 2.0) continue;
 
     // Center guard at i + 19
     const mIdx = i + 19;
     const mAvg = (runs[mIdx] + runs[mIdx + 1] + runs[mIdx + 2] + runs[mIdx + 3] + runs[mIdx + 4]) / 5;
     let midOk = true;
     for (let k = 0; k < 5; k++) {
-      if (Math.abs(runs[mIdx + k] - mAvg) > mAvg * 0.6) {
+      if (Math.abs(runs[mIdx + k] - mAvg) > mAvg * 0.65) {
         midOk = false;
         break;
       }
@@ -261,13 +291,13 @@ function decodeRunsEan8(runs: number[], colors: number[]): { code: string; avgEr
     const eIdx = i + 40;
     const eAvg = (runs[eIdx] + runs[eIdx + 1] + runs[eIdx + 2]) / 3;
     if (
-      Math.abs(runs[eIdx] - eAvg) > eAvg * 0.6 ||
-      Math.abs(runs[eIdx + 1] - eAvg) > eAvg * 0.6 ||
-      Math.abs(runs[eIdx + 2] - eAvg) > eAvg * 0.6
+      Math.abs(runs[eIdx] - eAvg) > eAvg * 0.65 ||
+      Math.abs(runs[eIdx + 1] - eAvg) > eAvg * 0.65 ||
+      Math.abs(runs[eIdx + 2] - eAvg) > eAvg * 0.65
     ) {
       continue;
     }
-    if (eIdx + 3 < runs.length && runs[eIdx + 3] < eAvg * 2.5) continue;
+    if (eIdx + 3 < runs.length && runs[eIdx + 3] < eAvg * 2.0) continue;
 
     let digits = '';
     let totalErr = 0;
@@ -302,16 +332,148 @@ function decodeRunsEan8(runs: number[], colors: number[]): { code: string; avgEr
   return null;
 }
 
-function tryDecodeLumScanline(lumRow: Uint8ClampedArray): { code: string; avgErr: number } | null {
-  const { runs, colors } = extractRunsAdaptive(lumRow);
+function matchCode128Symbol(runs: number[], offset: number): { value: number; err: number } {
+  let total = 0;
+  for (let k = 0; k < 6; k++) total += runs[offset + k];
+  if (total <= 0) return { value: -1, err: 999 };
+  const unit = total / 11;
 
+  let bestVal = -1;
+  let bestErr = 999;
+
+  for (let v = 0; v < CODE128_PATTERNS.length; v++) {
+    const p = CODE128_PATTERNS[v];
+    let err = 0;
+    let maxSingle = 0;
+    for (let k = 0; k < 6; k++) {
+      const diff = Math.abs(runs[offset + k] / unit - p[k]);
+      err += diff;
+      if (diff > maxSingle) maxSingle = diff;
+    }
+    if (maxSingle < 0.72 && err < bestErr) {
+      bestErr = err;
+      bestVal = v;
+    }
+  }
+  return { value: bestVal, err: bestErr };
+}
+
+function decodeRunsCode128(runs: number[], colors: number[]): { code: string; avgErr: number } | null {
+  // Minimum Code-128: start(6) + data(6) + check(6) + stop(7) = 25 runs
+  for (let i = 0; i <= runs.length - 25; i++) {
+    if (colors[i] !== 1) continue;
+    const startMatch = matchCode128Symbol(runs, i);
+    if (startMatch.value < 103 || startMatch.value > 105) continue;
+
+    let startSum = 0;
+    for (let k = 0; k < 6; k++) startSum += runs[i + k];
+    const startUnit = startSum / 11;
+    if (startUnit < 1.1) continue;
+    if (i > 0 && runs[i - 1] < startUnit * 2.5) continue;
+
+    const values: number[] = [startMatch.value];
+    let totalErr = startMatch.err;
+    let pos = i + 6;
+    let stopped = false;
+
+    while (pos + 6 < runs.length) {
+      // Check for 7-run Stop pattern: [2, 3, 3, 1, 1, 1, 2]
+      if (pos + 7 <= runs.length) {
+        let stopSum = 0;
+        for (let k = 0; k < 7; k++) stopSum += runs[pos + k];
+        const stopUnit = stopSum / 13;
+        const stopPat = [2, 3, 3, 1, 1, 1, 2];
+        let stopOk = true;
+        for (let k = 0; k < 7; k++) {
+          if (Math.abs(runs[pos + k] / stopUnit - stopPat[k]) >= 0.72) {
+            stopOk = false;
+            break;
+          }
+        }
+        if (stopOk) {
+          if (pos + 7 < runs.length && runs[pos + 7] < stopUnit * 2.5) {
+            break;
+          }
+          stopped = true;
+          break;
+        }
+      }
+
+      const sym = matchCode128Symbol(runs, pos);
+      if (sym.value === -1 || sym.value >= 106) break;
+      values.push(sym.value);
+      totalErr += sym.err;
+      pos += 6;
+      if (values.length > 48) break;
+    }
+
+    if (!stopped || values.length < 3) continue;
+
+    // Validate modulo-103 checksum (last value before stop is check digit)
+    const checkDigit = values[values.length - 1];
+    let checksum = values[0];
+    for (let idx = 1; idx < values.length - 1; idx++) {
+      checksum += values[idx] * idx;
+    }
+    if ((checksum % 103) !== checkDigit) continue;
+
+    // Convert symbol values to ASCII string
+    let codeSet = values[0] === 103 ? 'A' : values[0] === 104 ? 'B' : 'C';
+    let decoded = '';
+    let validText = true;
+
+    for (let idx = 1; idx < values.length - 1; idx++) {
+      const v = values[idx];
+      if (codeSet === 'C') {
+        if (v < 100) {
+          decoded += v < 10 ? `0${v}` : String(v);
+        } else if (v === 100) {
+          codeSet = 'B';
+        } else if (v === 101) {
+          codeSet = 'A';
+        } else if (v === 102) {
+          // FNC1 ignored
+        } else {
+          validText = false;
+          break;
+        }
+      } else {
+        if (v === 99) {
+          codeSet = 'C';
+        } else if (v === 100 && codeSet === 'A') {
+          codeSet = 'B';
+        } else if (v === 101 && codeSet === 'B') {
+          codeSet = 'A';
+        } else if (v === 98) {
+          // Shift next char - skip rare shift
+        } else if (v < 96) {
+          if (codeSet === 'B') {
+            decoded += String.fromCharCode(v + 32);
+          } else {
+            // Code A
+            decoded += v < 64 ? String.fromCharCode(v + 32) : String.fromCharCode(v - 64);
+          }
+        }
+      }
+    }
+
+    if (validText && decoded.length >= 3) {
+      return { code: decoded, avgErr: totalErr / values.length };
+    }
+  }
+  return null;
+}
+
+function tryDecodeRuns(runs: number[], colors: number[]): { code: string; avgErr: number } | null {
   const ean13Fwd = decodeRunsEan13(runs, colors);
   if (ean13Fwd) return ean13Fwd;
 
   const ean8Fwd = decodeRunsEan8(runs, colors);
   if (ean8Fwd) return ean8Fwd;
 
-  // Try reversed direction (handles 180-degree upside-down product orientation)
+  const c128Fwd = decodeRunsCode128(runs, colors);
+  if (c128Fwd) return c128Fwd;
+
   const revRuns = runs.slice().reverse();
   const revColors = colors.slice().reverse();
 
@@ -320,6 +482,28 @@ function tryDecodeLumScanline(lumRow: Uint8ClampedArray): { code: string; avgErr
 
   const ean8Rev = decodeRunsEan8(revRuns, revColors);
   if (ean8Rev) return ean8Rev;
+
+  const c128Rev = decodeRunsCode128(revRuns, revColors);
+  if (c128Rev) return c128Rev;
+
+  return null;
+}
+
+function tryDecodeLumScanline(lumRow: Uint8ClampedArray): { code: string; avgErr: number } | null {
+  // Pass 1: Neutral adaptive threshold (0.50)
+  const mid = extractRunsAdaptive(lumRow, 0.5);
+  const resMid = tryDecodeRuns(mid.runs, mid.colors);
+  if (resMid) return resMid;
+
+  // Pass 2: Handle overexposure / flashlight bloom (white slightly expanded into black bars)
+  const high = extractRunsAdaptive(lumRow, 0.6);
+  const resHigh = tryDecodeRuns(high.runs, high.colors);
+  if (resHigh) return resHigh;
+
+  // Pass 3: Handle dark shadow / ink bleed (black bars slightly expanded into white spaces)
+  const low = extractRunsAdaptive(lumRow, 0.4);
+  const resLow = tryDecodeRuns(low.runs, low.colors);
+  if (resLow) return resLow;
 
   return null;
 }
@@ -340,47 +524,85 @@ export function decode1DBarcodeFromImageData(imageData: ImageData): string | nul
     }
   };
 
-  // 1. Scan 18 horizontal lines evenly across central region
+  // 1. Scan 30 horizontal 3-row-averaged bands across central 84% of height
+  //    3-row averaging eliminates 1px dust, JPEG edge artifacts, and specular speckle!
   const rowBuf = new Uint8ClampedArray(width);
-  const numRows = 18;
+  const numRows = 30;
   for (let r = 0; r < numRows; r++) {
-    const y = Math.floor(height * (0.1 + (0.8 * r) / (numRows - 1)));
-    const rowStart = y * width * 4;
+    const cy = Math.floor(height * (0.08 + (0.84 * r) / (numRows - 1)));
+    const y0 = Math.max(0, cy - 1);
+    const y1 = Math.min(height - 1, cy + 1);
+    const rowSpan = y1 - y0 + 1;
+
     for (let x = 0; x < width; x++) {
-      const idx = rowStart + x * 4;
-      rowBuf[x] = (data[idx] + (data[idx + 1] << 1) + data[idx + 2]) >> 2;
+      let lumSum = 0;
+      for (let y = y0; y <= y1; y++) {
+        const idx = (y * width + x) * 4;
+        lumSum += (data[idx] + (data[idx + 1] << 1) + data[idx + 2]) >> 2;
+      }
+      rowBuf[x] = (lumSum / rowSpan) | 0;
     }
+
     const res = tryDecodeLumScanline(rowBuf);
     recordHit(res);
-    if (res && (hits[res.code].count >= 2 || res.avgErr < 0.35)) {
+    if (res && (hits[res.code].count >= 2 || res.avgErr < 0.55)) {
       return res.code;
     }
   }
 
-  // 2. Scan 8 vertical columns (handles 90/270-degree vertical barcodes)
+  // 2. Scan 12 vertical 3-column-averaged bands (handles rotated 90/270-degree barcodes)
   if (height >= 160) {
     const colBuf = new Uint8ClampedArray(height);
-    const numCols = 8;
+    const numCols = 12;
     for (let c = 0; c < numCols; c++) {
-      const x = Math.floor(width * (0.2 + (0.6 * c) / (numCols - 1)));
+      const cx = Math.floor(width * (0.14 + (0.72 * c) / (numCols - 1)));
+      const x0 = Math.max(0, cx - 1);
+      const x1 = Math.min(width - 1, cx + 1);
+      const colSpan = x1 - x0 + 1;
+
       for (let y = 0; y < height; y++) {
-        const idx = (y * width + x) * 4;
-        colBuf[y] = (data[idx] + (data[idx + 1] << 1) + data[idx + 2]) >> 2;
+        let lumSum = 0;
+        for (let x = x0; x <= x1; x++) {
+          const idx = (y * width + x) * 4;
+          lumSum += (data[idx] + (data[idx + 1] << 1) + data[idx + 2]) >> 2;
+        }
+        colBuf[y] = (lumSum / colSpan) | 0;
       }
+
       const res = tryDecodeLumScanline(colBuf);
       recordHit(res);
-      if (res && (hits[res.code].count >= 2 || res.avgErr < 0.35)) {
+      if (res && (hits[res.code].count >= 2 || res.avgErr < 0.55)) {
         return res.code;
       }
     }
   }
 
-  // Return best verified candidate if at least one clean hit occurred
+  // 3. Scan 6 slightly tilted diagonal scanlines (handles ±8-18 degree angled product holds)
+  const slopes = [-0.14, 0.14, -0.07, 0.07];
+  const baseFracs = [0.38, 0.5, 0.62];
+  for (const frac of baseFracs) {
+    for (const slope of slopes) {
+      const yMid = height * frac;
+      const dyTotal = height * slope;
+      for (let x = 0; x < width; x++) {
+        const y = Math.max(0, Math.min(height - 1, Math.round(yMid + (x / width - 0.5) * dyTotal)));
+        const idx = (y * width + x) * 4;
+        rowBuf[x] = (data[idx] + (data[idx + 1] << 1) + data[idx + 2]) >> 2;
+      }
+      const res = tryDecodeLumScanline(rowBuf);
+      recordHit(res);
+      if (res && (hits[res.code].count >= 2 || res.avgErr < 0.55)) {
+        return res.code;
+      }
+    }
+  }
+
+  // Accept any checksum-validated candidate with strong bar/space match
   let bestCode: string | null = null;
   let bestScore = -1;
   for (const [code, info] of Object.entries(hits)) {
     const score = info.count * 10 - info.minErr;
-    if (score > bestScore && (info.count >= 2 || info.minErr < 0.55)) {
+    if (score > bestScore && (info.count >= 2 || info.minErr < 0.8)) {
       bestScore = score;
       bestCode = code;
     }
