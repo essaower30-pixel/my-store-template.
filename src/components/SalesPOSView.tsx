@@ -247,6 +247,17 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
       }
       setSearchTerm('');
     } else {
+      if (isFromCamera) {
+        const lowerCode = scannedCode.trim().toLowerCase();
+        const looksLikeWebUrl =
+          /^https?:\/\//i.test(lowerCode) ||
+          /^www\./i.test(lowerCode) ||
+          /(facebook\.com|fb\.com|instagram\.com|wa\.me|t\.me|tiktok\.com|youtube\.com|twitter\.com|x\.com)/i.test(lowerCode);
+        if (looksLikeWebUrl) {
+          return;
+        }
+      }
+
       playErrorBeep();
       setSearchTerm('');
       

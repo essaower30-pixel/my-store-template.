@@ -23,9 +23,7 @@ const DESIRED_BARCODE_FORMATS = [
   'code_39',
   'code_93',
   'itf',
-  'codabar',
-  'qr_code',
-  'data_matrix'
+  'codabar'
 ];
 
 const HTML5_SUPPORTED_FORMATS = [
@@ -37,10 +35,19 @@ const HTML5_SUPPORTED_FORMATS = [
   Html5QrcodeSupportedFormats.CODE_39,
   Html5QrcodeSupportedFormats.CODE_93,
   Html5QrcodeSupportedFormats.ITF,
-  Html5QrcodeSupportedFormats.CODABAR,
-  Html5QrcodeSupportedFormats.QR_CODE,
-  Html5QrcodeSupportedFormats.DATA_MATRIX
+  Html5QrcodeSupportedFormats.CODABAR
 ];
+
+const isWebOrSocialUrl = (raw: string): boolean => {
+  const val = raw.trim().toLowerCase();
+  if (!val) return false;
+  return (
+    /^https?:\/\//i.test(val) ||
+    /^www\./i.test(val) ||
+    /^(mailto:|tel:|sms:|geo:|wifi:)/i.test(val) ||
+    /(facebook\.com|fb\.com|instagram\.com|wa\.me|whatsapp\.com|t\.me|telegram\.me|tiktok\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|snapchat\.com|linkedin\.com)/i.test(val)
+  );
+};
 
 export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   isOpen,
@@ -58,6 +65,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const [fileScanSuccessMsg, setFileScanSuccessMsg] = useState<string | null>(null);
   const [continuousScanMsg, setContinuousScanMsg] = useState<string | null>(null);
   const [continuousScanError, setContinuousScanError] = useState<string | null>(null);
+  const [ignoredUrlNotice, setIgnoredUrlNotice] = useState<string | null>(null);
   const [isTorchOn, setIsTorchOn] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
   const [usingNativeDetector, setUsingNativeDetector] = useState(false);
@@ -71,6 +79,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const nativeDetectorRef = useRef<any>(null);
   const hiddenScannerRef = useRef<Html5Qrcode | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const roiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const nativeTickRef = useRef<number>(0);
+  const fallbackEnhanceToggleRef = useRef<boolean>(false);
+  const ignoredUrlTimerRef = useRef<number | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const lastFallbackScanRef = useRef<number>(0);
   const isFallbackBusyRef = useRef<boolean>(false);
@@ -128,6 +140,27 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     };
   }, [isOpen, activeTab]);
 
+  const isIgnoredCode = (rawCode: string): boolean => {
+    if (!isWebOrSocialUrl(rawCode)) return false;
+    const cleaned = cleanBarcode(rawCode);
+    if (cleaned && products?.some((p) => isBarcodeMatch(p.barcode, cleaned))) {
+      return false;
+    }
+    return true;
+  };
+
+  const notifyIgnoredUrl = () => {
+    setIgnoredUrlNotice('تم تجاهل رمز رابط ويب/فيسبوك — وجّه الكاميرا نحو باركود المنتج الرقمي');
+    if (ignoredUrlTimerRef.current !== null) {
+      clearTimeout(ignoredUrlTimerRef.current);
+    }
+    ignoredUrlTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) {
+        setIgnoredUrlNotice(null);
+      }
+    }, 2500);
+  };
+
   // Pick the best barcode when multiple barcodes (e.g., promo QR + product EAN-13) are in the same frame
   const pickBestBarcode = (barcodes: Array<{ rawValue?: string; format?: string }>): string | null => {
     const valid = barcodes.filter((b) => b && typeof b.rawValue === 'string' && b.rawValue.trim().length > 0);
@@ -142,13 +175,20 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       if (inventoryMatch) return inventoryMatch.rawValue!.trim();
     }
 
-    // 2. Prioritize 1D retail product barcodes over 2D QR codes (such as website/App Store QR stickers)
-    const oneDBarcode = valid.find(
-      (b) => b.format && !['qr_code', 'aztec', 'data_matrix'].includes(b.format)
+    // 2. Filter out social/website QR links so marketing codes never hijack invoicing
+    const nonUrlBarcodes = valid.filter((b) => !isIgnoredCode(b.rawValue!));
+    if (nonUrlBarcodes.length === 0) {
+      notifyIgnoredUrl();
+      return null;
+    }
+
+    // 3. Prioritize 1D retail product barcodes over any 2D codes
+    const oneDBarcode = nonUrlBarcodes.find(
+      (b) => !b.format || !['qr_code', 'aztec', 'data_matrix', 'pdf417'].includes(b.format)
     );
     if (oneDBarcode) return oneDBarcode.rawValue!.trim();
 
-    return valid[0].rawValue!.trim();
+    return nonUrlBarcodes[0].rawValue!.trim();
   };
 
   const initNativeDetector = async (): Promise<any | null> => {
@@ -180,6 +220,57 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     return instance;
   };
 
+  // Crop the central targeting rectangle at 1:1 native camera pixel resolution
+  // so thin 1D EAN-13 bars are never blurred by full-frame downscaling
+  const drawTargetingCropToCanvas = (
+    video: HTMLVideoElement,
+    canvas: HTMLCanvasElement,
+    enhanceContrast: boolean = false
+  ): boolean => {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return false;
+
+    const cw = video.clientWidth || vw;
+    const ch = video.clientHeight || vh;
+    const coverScale = Math.max(cw / vw, ch / vh);
+    const visW = cw / coverScale;
+    const visH = ch / coverScale;
+    const visX = (vw - visW) / 2;
+    const visY = (vh - visH) / 2;
+
+    // Slightly wider/taller than the visual dashed aiming box to preserve quiet zones
+    const cropW = Math.min(vw, visW * 0.96);
+    const cropH = Math.min(vh, visH * 0.62);
+    const sx = Math.max(0, Math.round(visX + (visW - cropW) / 2));
+    const sy = Math.max(0, Math.round(visY + (visH - cropH) / 2));
+    const sw = Math.max(1, Math.min(vw - sx, Math.round(cropW)));
+    const sh = Math.max(1, Math.min(vh - sy, Math.round(cropH)));
+
+    const outScale = sw > 1440 ? 1440 / sw : 1;
+    const outW = Math.max(1, Math.round(sw * outScale));
+    const outH = Math.max(1, Math.round(sh * outScale));
+
+    if (canvas.width !== outW || canvas.height !== outH) {
+      canvas.width = outW;
+      canvas.height = outH;
+    }
+
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+
+    try {
+      ctx.filter = enhanceContrast ? 'grayscale(1) contrast(1.4) brightness(1.05)' : 'none';
+    } catch {
+      // Ignore if ctx.filter is unsupported
+    }
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+    try {
+      ctx.filter = 'none';
+    } catch {}
+    return true;
+  };
+
   const decodeVideoFrameWithFallback = async (video: HTMLVideoElement): Promise<void> => {
     try {
       const scanner = getHiddenHtml5Scanner();
@@ -190,24 +281,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       }
       const canvas = offscreenCanvasRef.current;
 
-      // Keep sharp resolution (up to 1280px wide) so thin 1D EAN-13 bars stay crystal clear
-      const targetWidth = Math.min(video.videoWidth, 1280);
-      const targetHeight = Math.round((video.videoHeight / video.videoWidth) * targetWidth);
-      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-      }
-
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+      fallbackEnhanceToggleRef.current = !fallbackEnhanceToggleRef.current;
+      const drawn = drawTargetingCropToCanvas(video, canvas, fallbackEnhanceToggleRef.current);
+      if (!drawn) return;
 
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+        canvas.toBlob((b) => resolve(b), 'image/png')
       );
       if (!blob || !isMountedRef.current || !isScanningRef.current) return;
 
-      const file = new File([blob], 'frame.jpg', { type: 'image/jpeg' });
+      const file = new File([blob], 'frame.png', { type: 'image/png' });
       const result = await scanner.scanFileV2(file, false);
       if (result && result.decodedText && isMountedRef.current && isScanningRef.current) {
         handleSuccess(result.decodedText.trim());
@@ -359,6 +442,21 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       if (Object.keys(advanced).length > 0) {
         await track.applyConstraints({ advanced: [advanced] });
       }
+
+      // Apply subtle optical/digital zoom (~1.35x) if supported so 1D bars fill the aiming frame crisply
+      if (
+        capabilities?.zoom &&
+        typeof capabilities.zoom.min === 'number' &&
+        typeof capabilities.zoom.max === 'number' &&
+        capabilities.zoom.max >= 2
+      ) {
+        const targetZoom = Math.min(capabilities.zoom.max, Math.max(capabilities.zoom.min, 1.35));
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: targetZoom } as any] });
+        } catch {
+          // Ignore if zoom constraint is unsupported on this device
+        }
+      }
     } catch (err) {
       console.warn('Could not apply continuous focus constraints:', err);
     }
@@ -451,10 +549,24 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         if (currentVideo && currentVideo.readyState >= 2 && currentVideo.videoWidth > 0 && currentVideo.videoHeight > 0) {
           let detectedByNative = false;
 
-          // Engine 1: Hardware-accelerated native BarcodeDetector directly on full HD video
+          // Engine 1: Hardware-accelerated native BarcodeDetector on 1:1 native-pixel ROI crop (plus periodic full-frame pass)
           if (nativeDetectorRef.current) {
             try {
-              const barcodes = await nativeDetectorRef.current.detect(currentVideo);
+              if (!roiCanvasRef.current) {
+                roiCanvasRef.current = document.createElement('canvas');
+              }
+              nativeTickRef.current += 1;
+
+              let barcodes: any[] = [];
+              if (drawTargetingCropToCanvas(currentVideo, roiCanvasRef.current, false)) {
+                barcodes = await nativeDetectorRef.current.detect(roiCanvasRef.current);
+              }
+
+              // Fallback to full video frame every 3rd tick in case barcode is near edges
+              if ((!barcodes || barcodes.length === 0) && nativeTickRef.current % 3 === 0) {
+                barcodes = await nativeDetectorRef.current.detect(currentVideo);
+              }
+
               if (barcodes && barcodes.length > 0) {
                 const picked = pickBestBarcode(barcodes);
                 if (picked) {
@@ -469,9 +581,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             }
           }
 
-          // Engine 2: High-res ZXing fallback (runs automatically on iOS/browsers without BarcodeDetector, or periodically as backup)
+          // Engine 2: High-res ZXing ROI fallback (runs automatically on iOS/browsers without BarcodeDetector, or periodically as backup)
           const now = Date.now();
-          const fallbackInterval = nativeDetectorRef.current ? 700 : 280;
+          const fallbackInterval = nativeDetectorRef.current ? 450 : 220;
           if (!detectedByNative && now - lastFallbackScanRef.current >= fallbackInterval && !isFallbackBusyRef.current) {
             lastFallbackScanRef.current = now;
             isFallbackBusyRef.current = true;
@@ -482,7 +594,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         }
 
         if (isMountedRef.current && isScanningRef.current) {
-          scanTimerRef.current = window.setTimeout(scanLoop, nativeDetectorRef.current ? 90 : 180);
+          scanTimerRef.current = window.setTimeout(scanLoop, nativeDetectorRef.current ? 85 : 160);
         }
       };
 
@@ -516,6 +628,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       if (scanTimerRef.current !== null) {
         clearTimeout(scanTimerRef.current);
         scanTimerRef.current = null;
+      }
+
+      if (ignoredUrlTimerRef.current !== null) {
+        clearTimeout(ignoredUrlTimerRef.current);
+        ignoredUrlTimerRef.current = null;
       }
 
       if (mediaStreamRef.current) {
@@ -566,6 +683,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
   const handleSuccess = (code: string) => {
     if (!isOpen) return;
+    if (isIgnoredCode(code)) {
+      notifyIgnoredUrl();
+      return;
+    }
     const now = Date.now();
     const cleanCode = cleanBarcode(code);
     if (!cleanCode) return;
@@ -672,6 +793,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       const decodedResult = await html5Qrcode.scanFileV2(file, false);
       if (decodedResult && decodedResult.decodedText) {
         const scannedCode = decodedResult.decodedText.trim();
+        if (isIgnoredCode(scannedCode)) {
+          setError('تم تجاهل رمز رابط ويب/فيسبوك — يرجى تصوير باركود المنتج الرقمي.');
+          return;
+        }
         setFileScanSuccessMsg(`تم التقاط الباركود بنجاح: ${scannedCode}`);
         setTimeout(() => {
           handleSuccess(scannedCode);
@@ -926,6 +1051,13 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                     <div className="absolute inset-x-0 bottom-0 bg-rose-600/95 backdrop-blur-xs text-white p-3 text-xs font-black text-center animate-in slide-in-from-bottom duration-200 flex items-center justify-center gap-1.5 z-10">
                       <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
                       <span>{continuousScanError}</span>
+                    </div>
+                  )}
+
+                  {ignoredUrlNotice && !continuousScanMsg && !continuousScanError && (
+                    <div className="absolute inset-x-0 bottom-0 bg-amber-500/95 backdrop-blur-xs text-slate-950 p-2.5 text-[11px] font-black text-center animate-in slide-in-from-bottom duration-200 flex items-center justify-center gap-1.5 z-10">
+                      <AlertCircle className="w-4 h-4 text-slate-900 shrink-0" />
+                      <span>{ignoredUrlNotice}</span>
                     </div>
                   )}
 
