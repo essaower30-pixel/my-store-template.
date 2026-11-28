@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-trader-v28';
+const CACHE_NAME = 'smart-trader-v29';
 
 const PRECACHE_URLS = [
   '/',
@@ -46,7 +46,7 @@ self.addEventListener('install', (event) => {
 
       // 2. Discover and precache all JS and CSS script tags from /index.html
       try {
-        const indexRes = await fetch('/index.html', { cache: 'no-cache' });
+        const indexRes = await fetch('/index.html', { cache: 'no-store' });
         if (indexRes.ok) {
           const htmlText = await indexRes.clone().text();
           const assetUrls = [];
@@ -142,21 +142,21 @@ self.addEventListener('fetch', (event) => {
     (request.headers.get('accept') && request.headers.get('accept').includes('text/html'));
 
   if (isNavigation) {
-    // Fast Network-First with timeout fallback to cache for offline responsiveness
+    // Fast Network-First (bypassing HTTP cache) with 3500ms timeout fallback to offline cache
     event.respondWith(
       new Promise((resolve) => {
         let responded = false;
 
-        // Quick timeout: If offline or slow network, serve cached HTML immediately within 1200ms
+        // Allow up to 3500ms for fresh server HTML on mobile/VPN before falling back to offline cache
         const timeoutId = setTimeout(async () => {
           if (!responded) {
             responded = true;
             const cached = await getCachedHtml(request);
             if (cached) resolve(cached);
           }
-        }, 1200);
+        }, 3500);
 
-        fetch(request)
+        fetch(request, { cache: 'no-store' })
           .then(async (networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               const copy = networkResponse.clone();

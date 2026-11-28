@@ -73,11 +73,18 @@ if ('serviceWorker' in navigator) {
       }).catch(() => {});
     }
   } else {
-    // In production build, register PWA service worker for offline support
+    // In production build, register PWA service worker for offline support & auto-update
+    const hadController = Boolean(navigator.serviceWorker.controller);
     const registerSW = () => {
       navigator.serviceWorker.register('/sw.js')
         .then((reg) => {
           reg.update().catch(() => {});
+          // Also check for updates whenever the user brings the PWA back to the foreground
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              reg.update().catch(() => {});
+            }
+          });
         })
         .catch((err) => console.warn('ServiceWorker registration skipped:', err));
     };
@@ -87,6 +94,15 @@ if ('serviceWorker' in navigator) {
     } else {
       window.addEventListener('load', registerSW);
     }
+
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
   }
 }
 

@@ -20,7 +20,8 @@ import {
   Lock,
   Cloud,
   CloudCheck,
-  CloudOff
+  CloudOff,
+  RotateCcw
 } from 'lucide-react';
 import { ShopSettings, Product, SalesInvoice, Customer, Supplier, PurchaseInvoice, User } from '../types/accounting';
 import { GlobalQuickSearchModal } from './GlobalQuickSearchModal';
@@ -83,6 +84,26 @@ export const Header: React.FC<HeaderProps> = ({
   const [isOnline, setIsOnline] = useState<boolean>(() => typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [storeLabel, setStoreLabel] = useState<string>('');
+  const [isRefreshingApp, setIsRefreshingApp] = useState(false);
+
+  const handleForceRefreshApp = async () => {
+    if (isRefreshingApp) return;
+    setIsRefreshingApp(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((reg) => reg.unregister()));
+      }
+    } catch (err) {
+      console.warn('Cache cleanup notice:', err);
+    } finally {
+      window.location.reload();
+    }
+  };
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -369,8 +390,19 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Export / Backup & Fullscreen Options */}
+          {/* Export / Backup & Refresh / Fullscreen Options */}
           <div className="flex items-center border-r border-gray-200 pr-2 mr-1 gap-1">
+            <button
+              type="button"
+              onClick={handleForceRefreshApp}
+              disabled={isRefreshingApp}
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-full text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+              title="تحديث التطبيق وجلب أحدث التعديلات (دون المساس بالبيانات)"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingApp ? 'animate-spin' : ''}`} />
+              <span>تحديث</span>
+            </button>
+
             <button
               onClick={toggleFullscreen}
               className="p-2 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-full transition-colors cursor-pointer"
@@ -397,10 +429,10 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={onResetData}
-              className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-full transition-colors"
+              className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-full transition-colors cursor-pointer"
               title="إعادة ضبط البيانات الافتراضية"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4" />
             </button>
           </div>
 

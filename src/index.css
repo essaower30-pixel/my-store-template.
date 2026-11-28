@@ -1,10 +1,5 @@
 @import "tailwindcss";
 
-/* Prevent background rubber-banding and scroll chaining globally */
-html, body {
-  overscroll-behavior-y: none;
-}
-
 /* Absolute background lock when any modal or popup is active */
 html.modal-open,
 body.modal-open {
