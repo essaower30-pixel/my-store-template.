@@ -1707,6 +1707,13 @@ export default function App() {
         <ReceiptPrintModal
           invoice={printableInvoice}
           settings={settings}
+          customerPhone={
+            customers.find(
+              (c) =>
+                c.id === printableInvoice.customerId ||
+                (printableInvoice.customerName && c.name === printableInvoice.customerName)
+            )?.phone || ''
+          }
           onClose={() => setPrintableInvoice(null)}
         />
       )}

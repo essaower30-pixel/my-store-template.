@@ -1,24 +1,33 @@
-import React, { useState } from 'react';
-import { Printer, Store, CheckCircle2, MessageSquare } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Printer, Store, MessageSquare, Image as ImageIcon, FileText } from 'lucide-react';
 import { SalesInvoice, ShopSettings } from '../types/accounting';
-import { WhatsAppShareModal } from './WhatsAppShareModal';
+import { WhatsAppShareModal, WhatsAppShareFormat } from './WhatsAppShareModal';
 import { formatInvoiceWhatsAppMessage } from '../utils/whatsappFormatter';
 
 interface ReceiptPrintModalProps {
   invoice: SalesInvoice;
   settings: ShopSettings;
+  customerPhone?: string;
   onClose: () => void;
 }
 
 export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   invoice,
   settings,
+  customerPhone = '',
   onClose
 }) => {
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+  const [selectedShareFormat, setSelectedShareFormat] = useState<WhatsAppShareFormat>('image');
+  const receiptRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const openWhatsAppShare = (format: WhatsAppShareFormat) => {
+    setSelectedShareFormat(format);
+    setShowWhatsAppModal(true);
   };
 
   const whatsAppMessage = formatInvoiceWhatsAppMessage({
@@ -36,10 +45,15 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[95vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[95vh] overflow-y-auto">
         
         {/* Printable Area with print styling */}
-        <div id="printable-receipt" className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4 font-sans text-right">
+        <div
+          ref={receiptRef}
+          id="printable-receipt"
+          dir="rtl"
+          className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4 font-sans text-right"
+        >
           
           {/* Receipt Header */}
           <div className="text-center space-y-1 border-b border-dashed border-slate-300 pb-3">
@@ -154,31 +168,59 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         </div>
 
         {/* Modal Buttons */}
-        <div className="space-y-2 pt-2">
+        <div className="space-y-2 pt-1">
+          <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-2 space-y-1.5">
+            <p className="text-[11px] font-black text-emerald-950 text-center">
+              إرسال الفاتورة عبر واتساب العادي أو الأعمال:
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => openWhatsAppShare('image')}
+                className="py-2 px-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] rounded-xl shadow-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              >
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>كصورة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openWhatsAppShare('pdf')}
+                className="py-2 px-1.5 bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] rounded-xl shadow-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span>ملف PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openWhatsAppShare('text')}
+                className="py-2 px-1.5 bg-teal-700 hover:bg-teal-800 text-white font-black text-[11px] rounded-xl shadow-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              >
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                <span>رسالة نصية</span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <button
-              onClick={() => setShowWhatsAppModal(true)}
-              className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>إرسال بطاقة للواتساب</span>
-            </button>
-
-            <button
+              type="button"
               onClick={handlePrint}
               className="py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-black text-xs rounded-xl shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>طباعة الإيصال</span>
             </button>
-          </div>
 
-          <button
-            onClick={onClose}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
-          >
-            إغلاق المعاينة
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              إغلاق المعاينة
+            </button>
+          </div>
         </div>
 
       </div>
@@ -187,10 +229,13 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
       <WhatsAppShareModal
         isOpen={showWhatsAppModal}
         onClose={() => setShowWhatsAppModal(false)}
-        phone=""
+        phone={customerPhone}
         partyName={invoice.customerName}
         title="إرسال الفاتورة عبر الواتساب"
         message={whatsAppMessage}
+        initialFormat={selectedShareFormat}
+        captureElementRef={receiptRef}
+        fileBaseName={`فاتورة_${invoice.invoiceNumber}`}
         cardData={{
           type: 'invoice',
           shopName: settings.shopName,
