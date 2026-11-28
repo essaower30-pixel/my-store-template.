@@ -4,6 +4,7 @@ import { Camera, X, RefreshCw, AlertCircle, Sparkles, Upload, Keyboard, Image as
 import { Product } from '../types/accounting';
 import { cleanBarcode, isBarcodeMatch } from '../utils/searchUtils';
 import { playSuccessBeep, playErrorBeep } from '../utils/audioUtils';
+import { decode1DBarcodeFromImageData } from '../utils/fastBarcodeDecoder';
 
 interface BarcodeScannerModalProps {
   isOpen: boolean;
@@ -68,6 +69,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const [ignoredUrlNotice, setIgnoredUrlNotice] = useState<string | null>(null);
   const [isTorchOn, setIsTorchOn] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
+  const [hasZoom, setHasZoom] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const zoomRangeRef = useRef<{ min: number; max: number }>({ min: 1, max: 1 });
   const [usingNativeDetector, setUsingNativeDetector] = useState(false);
   const [isPermissionDenied, setIsPermissionDenied] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -80,8 +84,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const hiddenScannerRef = useRef<Html5Qrcode | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const roiCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const nativeTickRef = useRef<number>(0);
-  const fallbackEnhanceToggleRef = useRef<boolean>(false);
+  const lastFastScanRef = useRef<number>(0);
   const ignoredUrlTimerRef = useRef<number | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const lastFallbackScanRef = useRef<number>(0);
@@ -128,6 +131,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     setFileScanSuccessMsg(null);
     setIsTorchOn(false);
     setHasTorch(false);
+    setHasZoom(false);
+    setIsZoomed(false);
 
     if (activeTab === 'camera') {
       startRearCameraScanner();
@@ -220,16 +225,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     return instance;
   };
 
-  // Crop the central targeting rectangle at 1:1 native camera pixel resolution
-  // so thin 1D EAN-13 bars are never blurred by full-frame downscaling
-  const drawTargetingCropToCanvas = (
+  // Extract central visible region at clean resolution (full 100% visible width so left/right quiet zones are never clipped!)
+  const captureVisibleBandToCanvas = (
     video: HTMLVideoElement,
     canvas: HTMLCanvasElement,
-    enhanceContrast: boolean = false
-  ): boolean => {
+    maxWidth: number = 960,
+    heightFraction: number = 0.72
+  ): CanvasRenderingContext2D | null => {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    if (!vw || !vh) return false;
+    if (!vw || !vh) return null;
 
     const cw = video.clientWidth || vw;
     const ch = video.clientHeight || vh;
@@ -239,15 +244,14 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     const visX = (vw - visW) / 2;
     const visY = (vh - visH) / 2;
 
-    // Slightly wider/taller than the visual dashed aiming box to preserve quiet zones
-    const cropW = Math.min(vw, visW * 0.96);
-    const cropH = Math.min(vh, visH * 0.62);
+    const cropW = Math.min(vw, visW);
+    const cropH = Math.min(vh, visH * heightFraction);
     const sx = Math.max(0, Math.round(visX + (visW - cropW) / 2));
     const sy = Math.max(0, Math.round(visY + (visH - cropH) / 2));
     const sw = Math.max(1, Math.min(vw - sx, Math.round(cropW)));
     const sh = Math.max(1, Math.min(vh - sy, Math.round(cropH)));
 
-    const outScale = sw > 1440 ? 1440 / sw : 1;
+    const outScale = sw > maxWidth ? maxWidth / sw : 1;
     const outW = Math.max(1, Math.round(sw * outScale));
     const outH = Math.max(1, Math.round(sh * outScale));
 
@@ -257,20 +261,28 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
 
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return false;
-
-    try {
-      ctx.filter = enhanceContrast ? 'grayscale(1) contrast(1.4) brightness(1.05)' : 'none';
-    } catch {
-      // Ignore if ctx.filter is unsupported
-    }
+    if (!ctx) return null;
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
-    try {
-      ctx.filter = 'none';
-    } catch {}
-    return true;
+    return ctx;
   };
 
+  // Engine 2: Pure-TS adaptive multi-scanline 1D decoder (EAN-13 / UPC-A / EAN-8) in ~10ms
+  const runFast1DBarcodePass = (video: HTMLVideoElement): string | null => {
+    try {
+      if (!roiCanvasRef.current) {
+        roiCanvasRef.current = document.createElement('canvas');
+      }
+      const canvas = roiCanvasRef.current;
+      const ctx = captureVisibleBandToCanvas(video, canvas, 960, 0.72);
+      if (!ctx) return null;
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return decode1DBarcodeFromImageData(imageData);
+    } catch {
+      return null;
+    }
+  };
+
+  // Engine 3: Lightweight JPEG ZXing backup (for Code-128 / Code-39 / ITF)
   const decodeVideoFrameWithFallback = async (video: HTMLVideoElement): Promise<void> => {
     try {
       const scanner = getHiddenHtml5Scanner();
@@ -280,17 +292,15 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         offscreenCanvasRef.current = document.createElement('canvas');
       }
       const canvas = offscreenCanvasRef.current;
-
-      fallbackEnhanceToggleRef.current = !fallbackEnhanceToggleRef.current;
-      const drawn = drawTargetingCropToCanvas(video, canvas, fallbackEnhanceToggleRef.current);
-      if (!drawn) return;
+      const ctx = captureVisibleBandToCanvas(video, canvas, 960, 0.72);
+      if (!ctx) return;
 
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png')
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9)
       );
       if (!blob || !isMountedRef.current || !isScanningRef.current) return;
 
-      const file = new File([blob], 'frame.png', { type: 'image/png' });
+      const file = new File([blob], 'frame.jpg', { type: 'image/jpeg' });
       const result = await scanner.scanFileV2(file, false);
       if (result && result.decodedText && isMountedRef.current && isScanningRef.current) {
         handleSuccess(result.decodedText.trim());
@@ -443,19 +453,17 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         await track.applyConstraints({ advanced: [advanced] });
       }
 
-      // Apply subtle optical/digital zoom (~1.35x) if supported so 1D bars fill the aiming frame crisply
+      // Detect zoom capability for optional user toggle (default stays at natural 1.0x so quiet zones never clip)
       if (
         capabilities?.zoom &&
         typeof capabilities.zoom.min === 'number' &&
         typeof capabilities.zoom.max === 'number' &&
         capabilities.zoom.max >= 2
       ) {
-        const targetZoom = Math.min(capabilities.zoom.max, Math.max(capabilities.zoom.min, 1.35));
-        try {
-          await track.applyConstraints({ advanced: [{ zoom: targetZoom } as any] });
-        } catch {
-          // Ignore if zoom constraint is unsupported on this device
-        }
+        zoomRangeRef.current = { min: capabilities.zoom.min, max: capabilities.zoom.max };
+        setHasZoom(true);
+      } else {
+        setHasZoom(false);
       }
     } catch (err) {
       console.warn('Could not apply continuous focus constraints:', err);
@@ -547,44 +555,42 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         const currentVideo = videoRef.current;
 
         if (currentVideo && currentVideo.readyState >= 2 && currentVideo.videoWidth > 0 && currentVideo.videoHeight > 0) {
-          let detectedByNative = false;
+          let detected = false;
 
-          // Engine 1: Hardware-accelerated native BarcodeDetector on 1:1 native-pixel ROI crop (plus periodic full-frame pass)
+          // Engine 1: Zero-copy native BarcodeDetector directly on live <video> GPU texture
           if (nativeDetectorRef.current) {
             try {
-              if (!roiCanvasRef.current) {
-                roiCanvasRef.current = document.createElement('canvas');
-              }
-              nativeTickRef.current += 1;
-
-              let barcodes: any[] = [];
-              if (drawTargetingCropToCanvas(currentVideo, roiCanvasRef.current, false)) {
-                barcodes = await nativeDetectorRef.current.detect(roiCanvasRef.current);
-              }
-
-              // Fallback to full video frame every 3rd tick in case barcode is near edges
-              if ((!barcodes || barcodes.length === 0) && nativeTickRef.current % 3 === 0) {
-                barcodes = await nativeDetectorRef.current.detect(currentVideo);
-              }
-
+              const barcodes = await nativeDetectorRef.current.detect(currentVideo);
               if (barcodes && barcodes.length > 0) {
                 const picked = pickBestBarcode(barcodes);
                 if (picked) {
-                  detectedByNative = true;
+                  detected = true;
                   handleSuccess(picked);
                 }
               }
             } catch (detErr) {
-              console.warn('Native BarcodeDetector frame error, switching to ZXing fallback:', detErr);
+              console.warn('Native BarcodeDetector frame error, switching to software decoders:', detErr);
               nativeDetectorRef.current = null;
               setUsingNativeDetector(false);
             }
           }
 
-          // Engine 2: High-res ZXing ROI fallback (runs automatically on iOS/browsers without BarcodeDetector, or periodically as backup)
           const now = Date.now();
-          const fallbackInterval = nativeDetectorRef.current ? 450 : 220;
-          if (!detectedByNative && now - lastFallbackScanRef.current >= fallbackInterval && !isFallbackBusyRef.current) {
+
+          // Engine 2: Instant pure-TS adaptive scanline 1D decoder (EAN-13 / UPC-A / EAN-8)
+          const fastInterval = nativeDetectorRef.current ? 150 : 100;
+          if (!detected && now - lastFastScanRef.current >= fastInterval) {
+            lastFastScanRef.current = now;
+            const fastCode = runFast1DBarcodePass(currentVideo);
+            if (fastCode) {
+              detected = true;
+              handleSuccess(fastCode);
+            }
+          }
+
+          // Engine 3: Backup ZXing decoder for Code-128 / Code-39 / ITF
+          const fallbackInterval = nativeDetectorRef.current ? 900 : 450;
+          if (!detected && now - lastFallbackScanRef.current >= fallbackInterval && !isFallbackBusyRef.current) {
             lastFallbackScanRef.current = now;
             isFallbackBusyRef.current = true;
             decodeVideoFrameWithFallback(currentVideo).finally(() => {
@@ -594,7 +600,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         }
 
         if (isMountedRef.current && isScanningRef.current) {
-          scanTimerRef.current = window.setTimeout(scanLoop, nativeDetectorRef.current ? 85 : 160);
+          scanTimerRef.current = window.setTimeout(scanLoop, nativeDetectorRef.current ? 75 : 110);
         }
       };
 
@@ -681,6 +687,24 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
   };
 
+  const toggleZoom = async () => {
+    const nextZoomed = !isZoomed;
+    try {
+      const stream = mediaStreamRef.current;
+      const track = stream?.getVideoTracks()[0];
+      if (track) {
+        const { min, max } = zoomRangeRef.current;
+        const targetZoom = nextZoomed ? Math.min(max, Math.max(min, 1.5)) : Math.max(min, 1);
+        await track.applyConstraints({
+          advanced: [{ zoom: targetZoom } as any]
+        });
+        setIsZoomed(nextZoomed);
+      }
+    } catch (err) {
+      console.warn('Zoom toggle failed:', err);
+    }
+  };
+
   const handleSuccess = (code: string) => {
     if (!isOpen) return;
     if (isIgnoredCode(code)) {
@@ -760,15 +784,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       setError(null);
       setFileScanSuccessMsg(null);
 
-      // Fast check with native BarcodeDetector for uploaded file image
-      const detector = await initNativeDetector();
-      if (detector) {
-        try {
-          const img = new Image();
-          img.src = URL.createObjectURL(file);
-          await img.decode();
+      // Fast check with native BarcodeDetector + adaptive 1D scanline decoder for uploaded file image
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.src = objUrl;
+      await img.decode();
+
+      try {
+        const detector = await initNativeDetector();
+        if (detector) {
           const barcodes = await detector.detect(img);
-          URL.revokeObjectURL(img.src);
           if (barcodes && barcodes.length > 0) {
             const picked = pickBestBarcode(barcodes);
             if (picked) {
@@ -777,9 +802,33 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               return;
             }
           }
-        } catch (nativeErr) {
-          console.warn('Native image scan fallback to JS decoder', nativeErr);
         }
+      } catch (nativeErr) {
+        console.warn('Native image scan fallback to 1D decoder', nativeErr);
+      }
+
+      // Adaptive pure-TS 1D scanline check on uploaded photo
+      try {
+        const tmpCanvas = document.createElement('canvas');
+        const scale = img.naturalWidth > 1200 ? 1200 / img.naturalWidth : 1;
+        tmpCanvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        tmpCanvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+        if (tmpCtx) {
+          tmpCtx.drawImage(img, 0, 0, tmpCanvas.width, tmpCanvas.height);
+          const fastImgCode = decode1DBarcodeFromImageData(
+            tmpCtx.getImageData(0, 0, tmpCanvas.width, tmpCanvas.height)
+          );
+          if (fastImgCode) {
+            setFileScanSuccessMsg(`تم الالتقاط السريع: ${fastImgCode}`);
+            setTimeout(() => handleSuccess(fastImgCode), 250);
+            return;
+          }
+        }
+      } catch {
+        // Continue to ZXing fallback
+      } finally {
+        URL.revokeObjectURL(objUrl);
       }
 
       // Fallback file scan using hidden decoder container
@@ -895,25 +944,39 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         {/* Tab 1: Live Rear Camera Scanner */}
         {activeTab === 'camera' && (
           <div className="space-y-3">
-            {/* Automatic Rear Camera Status & Torch Toggle */}
+            {/* Automatic Rear Camera Status, Zoom & Torch Toggles */}
             <div className="flex items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-2xl border border-slate-200 text-xs">
               <div className="flex items-center gap-2 text-slate-800 font-bold">
                 <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isScanning ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
                 <span>📷 الكاميرا الخلفية (تلقائي)</span>
               </div>
 
-              {hasTorch && (
-                <button
-                  type="button"
-                  onClick={toggleTorch}
-                  className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
-                    isTorchOn ? 'bg-amber-400 text-slate-950 font-black shadow-xs' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  }`}
-                >
-                  <Flashlight className="w-3.5 h-3.5" />
-                  <span>{isTorchOn ? 'إيقاف الفلاش' : 'تشغيل الفلاش'}</span>
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {hasZoom && (
+                  <button
+                    type="button"
+                    onClick={toggleZoom}
+                    className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                      isZoomed ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                    }`}
+                  >
+                    {isZoomed ? '1.5x 🔍' : '1x'}
+                  </button>
+                )}
+
+                {hasTorch && (
+                  <button
+                    type="button"
+                    onClick={toggleTorch}
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 transition-all cursor-pointer ${
+                      isTorchOn ? 'bg-amber-400 text-slate-950 font-black shadow-xs' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                    }`}
+                  >
+                    <Flashlight className="w-3.5 h-3.5" />
+                    <span>{isTorchOn ? 'إيقاف الفلاش' : 'تشغيل الفلاش'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {error ? (
@@ -1028,9 +1091,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
                   {/* Scan Guide Overlay (Visual only — full frame is scanned!) */}
                   {isScanning && (
-                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-4">
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-3">
                       <div
-                        className={`w-[88%] h-[190px] border-2 border-dashed rounded-2xl relative flex items-center justify-center overflow-hidden transition-colors duration-200 ${
+                        className={`w-[92%] h-[185px] border-2 border-dashed rounded-2xl relative flex items-center justify-center overflow-hidden transition-colors duration-200 ${
                           focusPulse ? 'border-amber-300' : 'border-emerald-400/85'
                         }`}
                       >

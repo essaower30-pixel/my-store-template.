@@ -35,7 +35,8 @@ import {
   Upload,
   ChevronRight,
   ChevronLeft,
-  X
+  X,
+  Copy
 } from 'lucide-react';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { BarcodeLabelModal } from './BarcodeLabelModal';
@@ -440,6 +441,31 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setCostPrice(p.costPrice);
     setSellingPrice(p.sellingPrice);
     setStock(p.stock);
+    setMinStockAlert(p.minStockAlert);
+    setLocation(p.location || '');
+    setImage(p.image || '');
+    setShowInStore(p.showInStore !== false);
+    setOriginalPrice(p.originalPrice || 0);
+    setIsOffer(!!p.isOffer);
+    setInputMethod('barcode');
+    setHasSubUnits(!!p.hasSubUnits);
+    setSubUnitsPerUnit(p.subUnitsPerUnit || 24);
+    setSubUnitName(p.subUnitName || 'حبة');
+    setSubUnitSellingPrice(p.subUnitSellingPrice || 0);
+    setStoreId(p.storeId || 'main');
+    setShowProductModal(true);
+  };
+
+  // Handle Open Duplicate Modal (تكرار صنف بسرعة مع باركود جديد)
+  const handleOpenDuplicateModal = (p: Product) => {
+    setEditingProduct(null);
+    setBarcode('');
+    setName(`${p.name}`);
+    setCategory(p.category);
+    setUnit(p.unit);
+    setCostPrice(p.costPrice);
+    setSellingPrice(p.sellingPrice);
+    setStock(p.stock || 10);
     setMinStockAlert(p.minStockAlert);
     setLocation(p.location || '');
     setImage(p.image || '');
@@ -1039,6 +1065,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               title="جرد وتسوية الكمية"
                             >
                               <ClipboardList className="w-4 h-4" />
+                            </button>
+
+                            <button
+                              onClick={() => handleOpenDuplicateModal(prod)}
+                              className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg cursor-pointer transition-colors"
+                              title="تكرار الصنف (إضافة صنف مشابه بباركود جديد)"
+                            >
+                              <Copy className="w-4 h-4" />
                             </button>
 
                             <button

@@ -1622,6 +1622,9 @@ export default function App() {
               purchaseInvoices={purchaseInvoices}
               vouchers={vouchers}
               settings={settings}
+              products={products}
+              categoriesList={categories}
+              onAddProduct={handleAddProduct}
               onAddSupplier={handleAddSupplier}
               onUpdateSupplier={handleUpdateSupplier}
               onDeleteSupplier={handleDeleteSupplier}
