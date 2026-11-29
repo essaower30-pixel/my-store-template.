@@ -145,25 +145,40 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     setNewDelegateName('');
   };
 
-  const handleSaveCustomer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name) return;
-
-    const newCust: Customer = {
+  const createCustomerFromForm = (): Customer | null => {
+    if (!name.trim()) return null;
+    return {
       id: `cust-${Date.now()}`,
       code,
-      name,
-      phone,
-      address,
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
       creditLimit: Number(creditLimit),
       openingBalance: Number(openingBalance),
-      notes,
+      notes: notes.trim(),
       category,
       delegates: delegatesList
     };
+  };
+
+  const handleSaveCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newCust = createCustomerFromForm();
+    if (!newCust) return;
 
     onAddCustomer(newCust);
     setShowAddCustomerModal(false);
+  };
+
+  const handleSaveCustomerAndSell = () => {
+    const newCust = createCustomerFromForm();
+    if (!newCust) return;
+
+    onAddCustomer(newCust);
+    setShowAddCustomerModal(false);
+    if (onOpenSaleForCustomer) {
+      onOpenSaleForCustomer(newCust.id);
+    }
   };
 
   const handleSaveEditCustomer = (e: React.FormEvent) => {
@@ -228,10 +243,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         </div>
 
         <button
-          onClick={() => {
-            setCode(`CUST-0${customers.length + 1}`);
-            setShowAddCustomerModal(true);
-          }}
+          onClick={handleOpenAddModal}
           className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -769,7 +781,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-1.5 pt-2 sm:pt-3 border-t border-slate-100 shrink-0 mt-1.5 sm:mt-2 bg-white">
+              <div className="flex flex-wrap justify-end gap-1.5 pt-2 sm:pt-3 border-t border-slate-100 shrink-0 mt-1.5 sm:mt-2 bg-white">
                 <button
                   type="button"
                   onClick={() => setShowAddCustomerModal(false)}
@@ -783,6 +795,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 >
                   حفظ الزبون
                 </button>
+                {onOpenSaleForCustomer && (
+                  <button
+                    type="button"
+                    disabled={!name.trim()}
+                    onClick={handleSaveCustomerAndSell}
+                    className="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-extrabold rounded-xl shadow-xs cursor-pointer text-[10px] sm:text-xs transition-colors flex items-center gap-1.5"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>حفظ وإصدار فاتورة بيع</span>
+                  </button>
+                )}
               </div>
             </form>
           </div>

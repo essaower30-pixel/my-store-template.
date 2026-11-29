@@ -31,6 +31,7 @@ interface WhatsAppShareModalProps {
   initialFormat?: WhatsAppShareFormat;
   captureElementRef?: React.RefObject<HTMLElement | null>;
   fileBaseName?: string;
+  pdfWidthMm?: number;
 }
 
 const dataUrlToBlob = (dataUrl: string): Blob => {
@@ -87,7 +88,8 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   message,
   initialFormat,
   captureElementRef,
-  fileBaseName = 'فاتورة'
+  fileBaseName = 'فاتورة',
+  pdfWidthMm = 128
 }) => {
   const supportsFileCapture = Boolean(captureElementRef);
 
@@ -119,24 +121,16 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     const el = captureElementRef?.current;
     if (!el) return null;
 
-    const options = {
+    return await toPng(el, {
       backgroundColor: '#ffffff',
-      pixelRatio: 2.5,
+      pixelRatio: 2,
+      skipFonts: true,
+      fontEmbedCSS: '',
       cacheBust: true,
       style: {
         margin: '0'
       }
-    };
-
-    try {
-      return await toPng(el, options);
-    } catch {
-      // Fallback skipping external Google Fonts CSS when offline or blocked by CORS
-      return await toPng(el, {
-        ...options,
-        skipFonts: true
-      });
-    }
+    });
   }, [captureElementRef]);
 
   // Pre-generate crisp preview image whenever modal opens in image/pdf mode
@@ -190,7 +184,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
     const pageWidth = 210;
     const pageHeight = 297;
-    const targetWidth = 128; // Clean centered receipt width on A4
+    const targetWidth = pdfWidthMm;
     const xOffset = (pageWidth - targetWidth) / 2;
     const marginTop = 12;
     const usablePageHeight = pageHeight - marginTop * 2;

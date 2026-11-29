@@ -1,10 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { X, Printer, FileText, Package, Download, MessageSquare, ChevronDown, ChevronUp, ArrowRight, User, Phone, MapPin, Hash, Wallet, ArrowUpLeft, ArrowDownRight, Scale, Store } from 'lucide-react';
+import { X, Printer, FileText, Package, MessageSquare, ChevronDown, ChevronUp, ArrowRight, User, Phone, MapPin, Wallet, ArrowUpLeft, ArrowDownRight, Scale, Store } from 'lucide-react';
 import { Customer, Supplier, SalesInvoice, PurchaseInvoice, PaymentVoucher, ShopSettings, InvoiceItem } from '../types/accounting';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
 import { formatStatementWhatsAppMessage } from '../utils/whatsappFormatter';
-import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 
 interface AccountStatementModalProps {
   isOpen: boolean;
@@ -32,7 +30,6 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
   const [showMainDetails, setShowMainDetails] = useState(true);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<string[]>([]);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
-  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [fullPageInvoice, setFullPageInvoice] = useState<{
     refNumber: string;
     date: string;
@@ -178,275 +175,6 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
     );
   };
 
-  const getHtmlDocument = () => `
-      <!DOCTYPE html>
-      <html dir="rtl" lang="ar">
-        <head>
-          <title>كشف حساب (${statementMode === 'detailed' ? 'تفصيلي بالأصناف' : 'مختصر'}) - ${party.name}</title>
-          <style>
-            body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; direction: rtl; color: #0f172a; font-weight: bold; }
-            .header { text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 16px; }
-            .shop-title { font-size: 22px; font-weight: 900; color: #0f172a; }
-            .sub-title { font-size: 15px; color: #334155; font-weight: 800; }
-            .welcome-card { background: #f0fdf4; border: 2px solid #16a34a; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; text-align: center; color: #14532d; font-size: 13px; line-height: 1.6; }
-            .party-box { background: #f1f5f9; border: 2px solid #cbd5e1; padding: 14px; border-radius: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; font-size: 13px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
-            th, td { border: 1px solid #94a3b8; padding: 8px; text-align: right; }
-            th { background: #e2e8f0; font-weight: 900; color: #0f172a; }
-            .balance-final { font-weight: 900; background: #e0f2fe; color: #0369a1; }
-            .num { font-family: monospace; font-weight: 900; }
-            .item-subtable { width: 98%; margin: 8px auto 12px auto; background: #ffffff; border: 2px solid #38bdf8; border-radius: 6px; font-size: 11px; }
-            .item-subtable th { background: #0284c7; color: #ffffff; font-weight: 900; }
-            .item-subtable td { border: 1px solid #cbd5e1; }
-            .thanks-card { background: #f0fdf4; border: 2px solid #16a34a; padding: 12px; border-radius: 10px; margin-top: 20px; text-align: center; font-size: 13px; color: #15803d; }
-            @media print {
-              body { padding: 0; }
-              .no-print { display: none; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="shop-title">${settings.shopName || 'المتجر'}</div>
-            <div class="sub-title">كشف حساب ${statementMode === 'detailed' ? 'تفصيلي شامل للأصناف والأسعار' : 'مختصر'} (${partyType === 'customer' ? 'زبون' : 'مورد'}): ${party.name}</div>
-            <div style="font-size: 12px; color: #475569; margin-top: 4px;">تاريخ الاستخراج: ${new Date().toLocaleDateString('ar-SA')}</div>
-          </div>
-
-          <!-- Welcome Header (ترويسة الترحيب) -->
-          <div class="welcome-card">
-            <strong style="font-size: 15px; color: #15803d;">🌸 أهلاً وسهلاً بكم في ${settings.shopName || 'متجرنا المحترم'}</strong><br/>
-            عزيزنا/السيد المحترم: <strong>${party.name}</strong> - تحية طيبة وبعد، يسعدنا خدمتكم ورعايتكم دائماً ونرفق لكم كشف الحساب المعتمد التالي:
-          </div>
-
-          <div class="party-box">
-            <div>
-              <strong>رقم الحساب:</strong> ${party.code}<br/>
-              <strong>الهاتف:</strong> ${party.phone || 'غير مسجل'}<br/>
-              <strong>العنوان:</strong> ${party.address || 'غير مسجل'}
-            </div>
-            <div style="text-align: left;">
-              <strong>الرصيد المتبقي المستحق الآن:</strong><br/>
-              <span style="font-size: 20px; color: #0284c7; font-weight: 900;">
-                ${runningBalance.toFixed(2)} ${settings.currencySymbol}
-              </span>
-            </div>
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>التاريخ</th>
-                <th>نوع الحركة</th>
-                <th>رقم مرجعي</th>
-                <th>مدين (له)</th>
-                <th>دائن (عليه)</th>
-                <th>الرصيد المتبقي</th>
-                <th>ملاحظات والتفاصيل</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsWithBalance
-                .map(
-                  (r, idx) => `
-                <tr style="background: ${r.items && r.items.length > 0 ? '#f0f9ff' : 'transparent'};">
-                  <td>${idx + 1}</td>
-                  <td>${r.date}</td>
-                  <td><strong>${r.type}</strong></td>
-                  <td class="num">${r.refNumber}</td>
-                  <td class="num">${r.debit > 0 ? r.debit.toFixed(2) : '-'}</td>
-                  <td class="num">${r.credit > 0 ? r.credit.toFixed(2) : '-'}</td>
-                  <td class="num balance-final">${r.runningBalance.toFixed(2)} ${settings.currencySymbol}</td>
-                  <td>${r.notes || ''}</td>
-                </tr>
-                ${
-                  statementMode === 'detailed' && r.items && r.items.length > 0
-                    ? `
-                  <tr>
-                    <td colSpan="8" style="padding: 4px; background: #f8fafc;">
-                      <table class="item-subtable">
-                        <thead>
-                          <tr>
-                            <th>م</th>
-                            <th>اسم الصنف والتوصيف</th>
-                            <th>الباركود</th>
-                            <th>الكمية والوحدة</th>
-                            <th>سعر الوحدة</th>
-                            <th>خصم/تخفيض</th>
-                            <th>الإجمالي الصافي</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          ${r.items
-                            .map(
-                              (it, iIdx) => `
-                            <tr>
-                              <td>${iIdx + 1}</td>
-                              <td><strong>${it.productName}</strong></td>
-                              <td class="num">${it.barcode || '-'}</td>
-                              <td class="num">${it.quantity} ${it.unit}</td>
-                              <td class="num">${it.unitPrice.toFixed(2)} ${settings.currencySymbol}</td>
-                              <td class="num">${it.discount ? it.discount.toFixed(2) : '0.00'}</td>
-                              <td class="num"><strong>${it.total.toFixed(2)} ${settings.currencySymbol}</strong></td>
-                            </tr>
-                          `
-                            )
-                            .join('')}
-                        </tbody>
-                      </table>
-                    </td>
-                  </tr>
-                `
-                    : ''
-                }
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-
-          <!-- Closing Thank You Footer (خاتمة الشكر) -->
-          <div class="thanks-card">
-            <strong style="font-size: 14px;">✨ نشكركم جزيل الشكر على ثقتكم الغالية وحسن تعاملكم معنا!</strong><br/>
-            <span>نعدكم دائماً بتقديم أفضل المنتجات وأعلى مستويات الخدمة. نتمنى لكم يوماً سعيداً ورائعاً 🌹</span>
-            <div style="font-size: 11px; margin-top: 4px; opacity: 0.85;">${settings.shopName} • ${settings.address || 'العنوان الرئيسي'} • هاتف: ${settings.phone || 'غير مسجل'}</div>
-          </div>
-
-          <div style="margin-top: 30px; display: flex; justify-content: space-between; font-weight: 900; font-size: 13px;">
-            <div>توقيع المحاسب / المتجر: ....................</div>
-            <div>توقيع وتأكيد الطرف الآخر: ....................</div>
-          </div>
-
-          <script>
-            window.onload = function() { window.print(); window.close(); };
-          </script>
-        </body>
-      </html>
-    `;
-
-  const handlePrint = () => {
-    const htmlContent = getHtmlDocument();
-
-    const printWindow = window.open('', '_blank', 'width=950,height=750');
-    if (printWindow) {
-      try {
-        printWindow.document.write(htmlContent);
-        printWindow.document.close();
-        return;
-      } catch (e) {
-        console.error('Window open write error:', e);
-      }
-    }
-
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    document.body.appendChild(iframe);
-
-    const iframeDoc = iframe.contentWindow?.document;
-    if (iframeDoc) {
-      iframeDoc.open();
-      iframeDoc.write(htmlContent);
-      iframeDoc.close();
-      setTimeout(() => {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        setTimeout(() => {
-          if (document.body.contains(iframe)) {
-            document.body.removeChild(iframe);
-          }
-        }, 1000);
-      }, 300);
-    } else {
-      window.print();
-    }
-  };
-
-  const handleDownloadPDF = async () => {
-    if (!printRef.current) return;
-    setIsGeneratingPDF(true);
-    try {
-      const element = printRef.current;
-      const dataUrl = await toPng(element, {
-        backgroundColor: '#faf9f6',
-        quality: 0.98,
-        pixelRatio: 2,
-        style: {
-          width: '1050px',
-          padding: '24px',
-          margin: '0',
-          borderRadius: '0',
-          boxShadow: 'none',
-        }
-      });
-
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const imgWidth = 210;
-      const pageHeight = 297;
-      
-      const img = new Image();
-      img.src = dataUrl;
-      img.onload = () => {
-        const imgHeight = (img.height * imgWidth) / img.width;
-        let heightLeft = imgHeight;
-        let position = 0;
-
-        pdf.addImage(dataUrl, 'PNG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-        heightLeft -= pageHeight;
-
-        while (heightLeft > 0) {
-          position = heightLeft - imgHeight;
-          pdf.addPage();
-          pdf.addImage(dataUrl, 'PNG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-          heightLeft -= pageHeight;
-        }
-
-        const fileName = `كشف_حساب_${party.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`;
-        pdf.save(fileName);
-        setIsGeneratingPDF(false);
-      };
-    } catch (err) {
-      console.error('Failed to generate PDF:', err);
-      alert('حدث خطأ أثناء تصدير ملف PDF. يمكنك استخدام ميزة طباعة الكشف كبديل وحفظه كملف PDF.');
-      setIsGeneratingPDF(false);
-    }
-  };
-
-  const handleExportCSV = () => {
-    const headers = ['م', 'التاريخ', 'نوع الحركة', 'رقم مرجعي', 'مدين (له)', 'دائن (عليه)', 'الرصيد المتبقي', 'ملاحظات وتفاصيل الأصناف'];
-    const rows = rowsWithBalance.map((r, idx) => {
-      let notesOrItems = r.notes || '';
-      if (r.items && r.items.length > 0) {
-        const itemStr = r.items.map(i => `${i.productName} (${i.quantity} ${i.unit} × ${i.unitPrice})`).join(' | ');
-        notesOrItems = notesOrItems ? `${notesOrItems} [أصناف: ${itemStr}]` : `[أصناف: ${itemStr}]`;
-      }
-      return [
-        idx + 1,
-        `"${r.date}"`,
-        `"${r.type}"`,
-        `"${r.refNumber}"`,
-        r.debit > 0 ? r.debit.toFixed(2) : '0.00',
-        r.credit > 0 ? r.credit.toFixed(2) : '0.00',
-        r.runningBalance.toFixed(2),
-        `"${notesOrItems.replace(/"/g, '""')}"`
-      ].join(',');
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `كشف_حساب_${party.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const generateWhatsAppStatementMessage = () => {
     const debitCount = rowsWithBalance.filter((r) => r.debit > 0).length;
     const creditCount = rowsWithBalance.filter((r) => r.credit > 0).length;
@@ -472,74 +200,79 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-1 sm:p-2 dir-rtl text-right overflow-y-auto">
-      {/* Full-screen modal container with smooth vertical scrolling */}
-      <div className="bg-slate-50 w-full min-h-[92vh] max-h-[98vh] sm:h-[98vh] sm:w-[98vw] max-w-none sm:rounded-3xl p-2 sm:p-4 shadow-2xl border-2 border-slate-300 flex flex-col gap-3 overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-0 sm:p-3 dir-rtl text-right">
+      {/* Full-viewport clean flex shell: fixed top header, scrollable statement body, single compact WhatsApp bar */}
+      <div className="bg-slate-100 w-full h-[100dvh] sm:h-[94vh] sm:w-[96vw] max-w-6xl sm:rounded-3xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
-        {/* STICKY TOP HEADER WITH HIGH-VISIBILITY BACK/CLOSE BUTTON */}
-        <div className="sticky top-0 z-40 bg-slate-900 text-white p-2.5 sm:p-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-2.5 shrink-0 border-b-2 border-slate-800">
-          
-          {/* Prominent Back/Close Button */}
+        {/* TOP HEADER */}
+        <div className="bg-slate-900 text-white px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2 shrink-0 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={onClose}
-              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center gap-2 shadow-sm shrink-0 border border-rose-500"
+              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-sm shrink-0"
               title="إغلاق النافذة والرجوع للشاشة السابقة"
             >
-              <ArrowRight className="w-5 h-5" />
+              <ArrowRight className="w-4 h-4" />
               <span>رجوع / إغلاق</span>
             </button>
 
             <div className="hidden sm:flex items-center gap-2 pr-2 border-r border-slate-700">
-              <div className="w-8 h-8 bg-sky-600 text-white rounded-xl flex items-center justify-center shadow-xs shrink-0">
+              <div className="w-8 h-8 bg-sky-600 text-white rounded-xl flex items-center justify-center shrink-0">
                 <FileText className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-black text-white text-sm sm:text-base leading-tight">
-                  كشف حساب: <span className="text-sky-300">{party.name}</span> <span className="text-slate-400 font-extrabold">({partyType === 'customer' ? 'زبون' : 'مورد'})</span>
+                <h3 className="font-black text-white text-sm leading-tight">
+                  كشف حساب: <span className="text-sky-300">{party.name}</span>
                 </h3>
-                <p className="text-[11px] font-bold text-slate-300">تقرير كامل يتضمن الحركة المالية والتفاصيل</p>
+                <p className="text-[11px] font-bold text-slate-300">
+                  {partyType === 'customer' ? 'زبون (عميل)' : 'مورد'} • كود: {party.code}
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Mode Selector Toggle Switch & Close Icon */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center p-1 bg-slate-800 rounded-xl border border-slate-700 shadow-inner">
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center p-0.5 bg-slate-800 rounded-xl border border-slate-700">
               <button
+                type="button"
                 onClick={() => setStatementMode('summary')}
-                className={`px-2.5 py-1.5 rounded-lg font-black text-xs transition-all cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg font-black text-[11px] sm:text-xs transition-all cursor-pointer ${
                   statementMode === 'summary'
                     ? 'bg-sky-600 text-white shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                كشف مختصر (مالي)
+                كشف مختصر
               </button>
               <button
+                type="button"
                 onClick={() => setStatementMode('detailed')}
-                className={`px-2.5 py-1.5 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2.5 py-1.5 rounded-lg font-black text-[11px] sm:text-xs transition-all cursor-pointer flex items-center gap-1 ${
                   statementMode === 'detailed'
                     ? 'bg-sky-600 text-white shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Package className="w-3.5 h-3.5" />
-                <span>كشف تفصيلي بالأصناف</span>
+                <span>تفصيلي بالأصناف</span>
               </button>
             </div>
 
             <button
+              type="button"
               onClick={onClose}
-              className="w-9 h-9 flex items-center justify-center text-slate-300 hover:text-white bg-slate-800 hover:bg-rose-600 rounded-xl transition-colors cursor-pointer shrink-0 border border-slate-700"
+              className="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white bg-slate-800 hover:bg-rose-600 rounded-xl transition-colors cursor-pointer shrink-0 border border-slate-700"
               title="إغلاق"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div ref={printRef} className="flex flex-col gap-3 p-1">
+        {/* SCROLLABLE STATEMENT CONTENT */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4">
+        <div ref={printRef} className="flex flex-col gap-3 bg-white p-3 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
         {/* WELCOME HEADER BANNER (ترويسة الترحيب) */}
         <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-sm space-y-2 border border-emerald-700 shrink-0">
           <div className="flex items-center justify-between border-b border-emerald-700/80 pb-2">
@@ -700,9 +433,86 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
           )}
         </div>
 
-        {/* Transactions Full-screen Scrollable Table Box */}
-        <div className="overflow-x-auto overflow-y-visible sm:overflow-y-auto flex-1 border-2 border-slate-300 rounded-2xl bg-white shadow-sm min-h-[250px]">
-          <table className="w-full min-w-[780px] text-right text-xs sm:text-sm">
+        {/* Transactions: Responsive Mobile Cards (sm:hidden) + Desktop Table (hidden sm:block) */}
+        <div className="sm:hidden space-y-2">
+          {rowsWithBalance.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 font-bold text-xs bg-slate-50 rounded-2xl border border-slate-200">
+              لا توجد عمليات أو حركات مسجلة لهذا الحساب حتى الآن.
+            </div>
+          ) : (
+            rowsWithBalance.map((r) => {
+              const hasItems = r.items && r.items.length > 0;
+              const isExpanded = statementMode === 'detailed' && expandedInvoiceIds.includes(r.id);
+              return (
+                <div key={r.id} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-1.5">
+                    <div>
+                      <p className="font-black text-slate-900 text-xs">{r.type}</p>
+                      <p className="text-[10px] font-mono text-slate-500">
+                        {r.date} • {r.refNumber}
+                      </p>
+                    </div>
+                    <div className="text-left font-mono">
+                      <span className="block text-[9px] font-bold text-slate-500">الرصيد المتبقي</span>
+                      <span className="font-black text-xs text-sky-900 bg-sky-100 px-2 py-0.5 rounded-md">
+                        {r.runningBalance.toFixed(2)} {settings.currencySymbol}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
+                    <div className="bg-white p-1.5 rounded-xl border border-slate-200">
+                      <span className="block text-[9px] text-amber-800 font-bold">مدين (عليه)</span>
+                      <span className="font-black text-amber-900">
+                        {r.debit > 0 ? `${r.debit.toFixed(2)} ${settings.currencySymbol}` : '-'}
+                      </span>
+                    </div>
+                    <div className="bg-white p-1.5 rounded-xl border border-slate-200">
+                      <span className="block text-[9px] text-emerald-800 font-bold">دائن (مسدد)</span>
+                      <span className="font-black text-emerald-900">
+                        {r.credit > 0 ? `${r.credit.toFixed(2)} ${settings.currencySymbol}` : '-'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {r.notes && (
+                    <p className="text-[11px] text-slate-600 font-bold">{r.notes}</p>
+                  )}
+
+                  {statementMode === 'detailed' && hasItems && (
+                    <div className="pt-1 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(r.id)}
+                        className="w-full py-1.5 px-2.5 bg-sky-100 hover:bg-sky-200 text-sky-900 font-black text-[11px] rounded-xl flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1">
+                          <Package className="w-3.5 h-3.5" />
+                          <span>أصناف الفاتورة ({r.items!.length})</span>
+                        </span>
+                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                      {isExpanded && (
+                        <div className="bg-white border border-sky-200 rounded-xl p-2 space-y-1 text-[11px]">
+                          {r.items!.map((it, iIdx) => (
+                            <div key={iIdx} className="flex items-center justify-between border-b border-slate-100 last:border-0 pb-1 last:pb-0">
+                              <span className="font-bold text-slate-800">{it.productName} ({it.quantity} {it.unit})</span>
+                              <span className="font-mono font-black text-emerald-800">{it.total.toFixed(2)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Transactions Desktop Table */}
+        <div className="hidden sm:block overflow-x-auto border-2 border-slate-300 rounded-2xl bg-white shadow-sm">
+          <table className="w-full text-right text-xs sm:text-sm">
             <thead className="bg-slate-200 text-slate-950 font-black sticky top-0 border-b-2 border-slate-300 z-10 shadow-2xs">
               <tr>
                 <th className="p-2.5 sm:p-3">التاريخ</th>
@@ -867,62 +677,23 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
         </div>
 
         </div>
+        </div>
 
-        {/* STICKY FOOTER ACTIONS */}
-        <div className="sticky bottom-0 z-30 bg-white p-2.5 rounded-2xl border-t-2 border-slate-300 flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-lg">
+        {/* COMPACT SINGLE-BUTTON WHATSAPP FOOTER */}
+        <div className="bg-white px-3 py-2.5 border-t border-slate-200 shrink-0">
           <button
-            onClick={onClose}
-            className="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-black text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center gap-2 shadow-xs"
+            type="button"
+            onClick={() => setShowWhatsAppModal(true)}
+            className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black text-xs sm:text-sm rounded-2xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md"
           >
-            <ArrowRight className="w-4 h-4" />
-            <span>رجوع / إغلاق</span>
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span>إرسال عبر الواتساب (العادي / الأعمال) — صورة أو ملف أو نص</span>
           </button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setShowWhatsAppModal(true)}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>إرسال عبر الواتساب</span>
-            </button>
-            <button
-              onClick={handleExportCSV}
-              className="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>تصدير Excel / CSV</span>
-            </button>
-            <button
-              onClick={handleDownloadPDF}
-              disabled={isGeneratingPDF}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-black text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs disabled:opacity-50"
-            >
-              {isGeneratingPDF ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                  <span>جاري تصدير PDF...</span>
-                </>
-              ) : (
-                <>
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>تنزيل كشف الحساب (PDF)</span>
-                </>
-              )}
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>طباعة الكشف ({statementMode === 'detailed' ? 'التفصيلي' : 'المختصر'})</span>
-            </button>
-          </div>
         </div>
 
       </div>
 
-      {/* WhatsApp Share Selection Modal */}
+      {/* WhatsApp Share Selection Modal (Image / PDF / Text + WhatsApp Regular / Business) */}
       <WhatsAppShareModal
         isOpen={showWhatsAppModal}
         onClose={() => setShowWhatsAppModal(false)}
@@ -930,6 +701,9 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
         partyName={party.name}
         title={`إرسال كشف حساب (${statementMode === 'detailed' ? 'تفصيلي' : 'مختصر'})`}
         message={generateWhatsAppStatementMessage()}
+        captureElementRef={printRef}
+        fileBaseName={`كشف_حساب_${party.name}`}
+        pdfWidthMm={186}
         cardData={{
           type: 'statement',
           shopName: settings.shopName,

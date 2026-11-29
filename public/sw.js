@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-trader-v36';
+const CACHE_NAME = 'smart-trader-v38';
 
 const PRECACHE_URLS = [
   '/',
