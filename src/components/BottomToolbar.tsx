@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   UserCog,
-  PieChart,
+  LayoutDashboard,
+  FolderTree,
+  FileSpreadsheet,
   RefreshCw,
   BookOpen,
   ShieldCheck,
@@ -53,9 +55,16 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   const [openMenu, setOpenMenu] = useState<'account' | 'admin' | null>(null);
 
   const isAdmin = !currentUser || currentUser.role === 'admin';
-  const canViewReports = !currentUser || currentUser.permissions?.reports !== false;
-  const isAccountTabActive = activeTab === 'settings' || activeTab === 'users';
-  const isReportsActive = activeTab === 'reports';
+  const canAccess = (tab: 'dashboard' | 'chartOfAccounts' | 'journal'): boolean => {
+    if (!currentUser || !currentUser.permissions) return true;
+    return currentUser.permissions[tab] !== false;
+  };
+  const isAccountTabActive =
+    activeTab === 'settings' ||
+    activeTab === 'users' ||
+    activeTab === 'dashboard' ||
+    activeTab === 'chartOfAccounts' ||
+    activeTab === 'journal';
 
   const roleLabel =
     currentUser?.role === 'admin'
@@ -77,14 +86,70 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
         aria-label="شريط الإعدادات السفلي"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
-        <div className="max-w-4xl mx-auto grid grid-cols-5 h-14 px-1">
-          {/* 1. حسابي (إعدادات المحل + إدارة المستخدمين + تخصيص الأيقونة + الأرشيف) */}
+        <div className="max-w-4xl mx-auto grid grid-cols-4 h-14 px-1">
+          {/* 1. حسابي (الرئيسية + الحسابات + القيود + إعدادات المحل + إدارة المستخدمين + تخصيص الأيقونة + الأرشيف) */}
           <div className="relative flex items-center justify-center">
             {openMenu === 'account' && (
-              <div className="absolute bottom-16 right-1 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-2 z-50 text-right animate-in fade-in slide-in-from-bottom-2 duration-150">
+              <div className="absolute bottom-16 right-1 w-60 max-h-[75vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl py-2 z-50 text-right animate-in fade-in slide-in-from-bottom-2 duration-150">
                 <div className="px-3.5 py-1.5 border-b border-slate-100 text-[11px] font-extrabold text-slate-400">
-                  حسابي وإعدادات النظام
+                  حسابي والإدارة المحاسبية
                 </div>
+
+                {canAccess('dashboard') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('dashboard');
+                      setOpenMenu(null);
+                    }}
+                    className={`w-full px-3.5 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      activeTab === 'dashboard'
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <LayoutDashboard className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>الرئيسية (لوحة الإدارة)</span>
+                  </button>
+                )}
+
+                {canAccess('chartOfAccounts') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('chartOfAccounts');
+                      setOpenMenu(null);
+                    }}
+                    className={`w-full px-3.5 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      activeTab === 'chartOfAccounts'
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <FolderTree className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span>دليل الحسابات</span>
+                  </button>
+                )}
+
+                {canAccess('journal') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('journal');
+                      setOpenMenu(null);
+                    }}
+                    className={`w-full px-3.5 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      activeTab === 'journal'
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>القيود والسندات</span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-slate-100" />
 
                 {isAdmin ? (
                   <>
@@ -182,24 +247,6 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
               <span className="text-[10px] leading-none whitespace-nowrap">حسابي</span>
             </button>
           </div>
-
-          {/* 2. التقارير المالية */}
-          <button
-            type="button"
-            disabled={!canViewReports}
-            onClick={() => {
-              setOpenMenu(null);
-              if (canViewReports) setActiveTab('reports');
-            }}
-            className={`w-full h-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-40 ${
-              isReportsActive
-                ? 'text-indigo-700 font-extrabold'
-                : 'text-slate-600 hover:text-indigo-700 font-bold'
-            }`}
-          >
-            <PieChart className="w-5 h-5" />
-            <span className="text-[10px] leading-none whitespace-nowrap">التقارير</span>
-          </button>
 
           {/* 3. المزامنات */}
           <button

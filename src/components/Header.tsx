@@ -2,11 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   Store,
   Search,
-  LayoutDashboard,
+  PieChart,
   Users,
   Truck,
-  FolderTree,
-  BookOpen,
   Download,
   Upload,
   RefreshCw,
@@ -99,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
     return currentUser.permissions[key] !== false;
   };
 
-  // Ordered per user request: Customers (Sales) -> Suppliers (Purchases & Products) -> Home -> Accounts -> Journal
+  // Top toolbar: Customers -> Suppliers -> Reports
   const suppliersLandingTab: TabType = canAccess('suppliers')
     ? 'suppliers'
     : canAccess('purchases')
@@ -133,22 +131,10 @@ export const Header: React.FC<HeaderProps> = ({
       visible: canAccess('suppliers') || canAccess('purchases') || canAccess('products')
     },
     {
-      id: 'dashboard',
-      label: 'الرئيسية',
-      icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
-      visible: canAccess('dashboard')
-    },
-    {
-      id: 'chartOfAccounts',
-      label: 'الحسابات',
-      icon: <FolderTree className="w-4 h-4 shrink-0" />,
-      visible: canAccess('chartOfAccounts')
-    },
-    {
-      id: 'journal',
-      label: 'القيود',
-      icon: <BookOpen className="w-4 h-4 shrink-0" />,
-      visible: canAccess('journal')
+      id: 'reports',
+      label: 'التقارير',
+      icon: <PieChart className="w-4 h-4 shrink-0" />,
+      visible: canAccess('reports')
     }
   ];
 
@@ -294,7 +280,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Clean Top Navigation Toolbar (Customers -> Suppliers -> Home -> Products -> Accounts -> Journal) */}
+      {/* Row 2: Clean Top Navigation Toolbar (Customers -> Suppliers -> Reports) */}
       <nav
         aria-label="شريط الأدوات العلوي"
         className="border-t border-slate-100 bg-slate-50/70"
