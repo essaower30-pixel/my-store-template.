@@ -763,60 +763,6 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
               </button>
             </div>
 
-            {/* Dual-Toggle Mode Bar: Fast Scan & Permanent Autofocus */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 border border-slate-200 p-3 rounded-xl">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
-                  <div className="text-right">
-                    <span className="text-xs font-black text-slate-800">وضع التعرف السريع بالذكاء الاصطناعي ⚡</span>
-                    <p className="text-[10px] text-slate-500 mt-0.5">التعرف التلقائي على الصنف عبر الكاميرا والبحث الذكي بالصورة</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsFastScanMode(!isFastScanMode)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    isFastScanMode ? 'bg-purple-600' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                      isFastScanMode ? '-translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 border-t md:border-t-0 md:border-r border-slate-200 md:pr-4 pt-2.5 md:pt-0">
-                <div className="flex items-center gap-2">
-                  <Barcode className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <div className="text-right">
-                    <span className="text-xs font-black text-slate-800">التركيز التلقائي الدائم على القارئ 🎯</span>
-                    <p className="text-[10px] text-slate-500 mt-0.5">تثبيت مؤشر الكتابة في حقل الباركود تلقائياً للمسح المتتالي بلا توقف</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsKeepFocus(!isKeepFocus);
-                    if (!isKeepFocus) {
-                      setTimeout(() => barcodeInputRef.current?.focus(), 100);
-                    }
-                  }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    isKeepFocus ? 'bg-emerald-600' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                      isKeepFocus ? '-translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-
             {/* AI Image Search Modal Component */}
             <ProductImageSearchModal
               isOpen={showImageSearchModal}
@@ -1452,6 +1398,56 @@ export const SalesPOSView: React.FC<SalesPOSViewProps> = ({
 
         </div>
 
+      </div>
+
+      {/* Compact Bottom Settings Strip: Fast Recognition & Autofocus */}
+      <div className="grid grid-cols-2 gap-2 bg-white border border-slate-200 px-3 py-2 rounded-xl shadow-2xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+            <span className="text-[11px] font-bold text-slate-700 truncate">التعرف السريع</span>
+          </div>
+          <button
+            type="button"
+            aria-label="تبديل وضع التعرف السريع"
+            onClick={() => setIsFastScanMode(!isFastScanMode)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              isFastScanMode ? 'bg-purple-600' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
+                isFastScanMode ? '-translate-x-4' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-r border-slate-200 pr-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Barcode className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="text-[11px] font-bold text-slate-700 truncate">التركيز التلقائي</span>
+          </div>
+          <button
+            type="button"
+            aria-label="تبديل التركيز التلقائي على القارئ"
+            onClick={() => {
+              setIsKeepFocus(!isKeepFocus);
+              if (!isKeepFocus) {
+                setTimeout(() => barcodeInputRef.current?.focus(), 100);
+              }
+            }}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              isKeepFocus ? 'bg-emerald-600' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
+                isKeepFocus ? '-translate-x-4' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
     {/* Sales History Modal for Viewing & Deleting Sales Invoices */}
