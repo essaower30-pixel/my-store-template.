@@ -26,6 +26,7 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
   settings,
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
+  const shareCardRef = useRef<HTMLDivElement>(null);
   const [statementMode, setStatementMode] = useState<'summary' | 'detailed'>('summary');
   const [showMainDetails, setShowMainDetails] = useState(true);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<string[]>([]);
@@ -200,7 +201,180 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-0 sm:p-3 dir-rtl text-right">
+    <>
+      {/* Dedicated 410px mobile-proportioned card for crisp WhatsApp Image & PDF export */}
+      <div
+        aria-hidden="true"
+        className="fixed top-0 left-0 z-30 pointer-events-none select-none"
+        style={{ width: '410px' }}
+      >
+        <div ref={shareCardRef} className="bg-white p-3.5 text-slate-900 space-y-2.5" dir="rtl">
+          {/* Compact Official Brand Header */}
+          <div className="bg-gradient-to-l from-emerald-800 to-teal-900 text-white p-3 rounded-2xl space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 bg-white/15 rounded-xl flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4 text-emerald-200" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-black text-sm leading-tight truncate">
+                    {settings.shopName || 'المتجر'}
+                  </h2>
+                  <p className="text-[10px] text-emerald-100/90 font-mono truncate">
+                    {settings.phone || ''} {settings.address ? `• ${settings.address}` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="text-left shrink-0">
+                <span className="inline-block bg-emerald-500/30 border border-emerald-300/40 text-[10px] font-black px-2 py-0.5 rounded-lg">
+                  كشف حساب
+                </span>
+                <p className="text-[9px] text-emerald-100 font-mono mt-0.5">
+                  {new Date().toLocaleDateString('en-GB')}
+                </p>
+              </div>
+            </div>
+            <p className="text-[10px] text-emerald-50 font-bold border-t border-white/15 pt-1.5">
+              عزيزنا <span className="text-amber-200 font-black">{party.name}</span> المحترم، نرفق لكم كشف حسابكم المعتمد:
+            </p>
+          </div>
+
+          {/* Party Info & Net Balance Hero Row */}
+          <div className="grid grid-cols-12 gap-2 items-stretch">
+            <div className="col-span-7 p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-col justify-center space-y-0.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold text-slate-500">
+                  {partyType === 'customer' ? 'الزبون' : 'المورد'}
+                </span>
+                <span className="text-[9px] font-mono font-black bg-sky-100 text-sky-900 px-1.5 py-0.5 rounded">
+                  {party.code}
+                </span>
+              </div>
+              <p className="font-black text-slate-950 text-sm leading-snug truncate">{party.name}</p>
+              {party.phone && (
+                <p className="text-[10px] font-mono font-bold text-slate-600">{party.phone}</p>
+              )}
+            </div>
+
+            <div className="col-span-5 p-2.5 bg-sky-900 text-white rounded-xl flex flex-col justify-between text-center">
+              <span className="text-[10px] font-bold text-sky-200">صافي الرصيد</span>
+              <p className="text-base font-black font-mono leading-tight my-0.5">
+                {runningBalance.toFixed(2)} <span className="text-[10px] font-bold">{settings.currencySymbol}</span>
+              </p>
+              <span
+                className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
+                  runningBalance > 0
+                    ? 'bg-amber-400 text-slate-950'
+                    : runningBalance < 0
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-emerald-500 text-white'
+                }`}
+              >
+                {runningBalance > 0
+                  ? partyType === 'customer'
+                    ? 'دين عليه'
+                    : 'مستحق له'
+                  : runningBalance < 0
+                  ? 'رصيد زائد'
+                  : 'الحساب خالص'}
+              </span>
+            </div>
+          </div>
+
+          {/* 3-Column Balanced Summary Strip */}
+          <div className="grid grid-cols-3 gap-1.5 text-center">
+            <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl">
+              <span className="block text-[9px] font-bold text-amber-800">رصيد سابق</span>
+              <span className="font-mono font-black text-xs text-amber-950">
+                {openingBal.toFixed(2)}
+              </span>
+            </div>
+            <div className="p-2 bg-blue-50 border border-blue-200 rounded-xl">
+              <span className="block text-[9px] font-bold text-blue-800">إجمالي عليه</span>
+              <span className="font-mono font-black text-xs text-blue-950">
+                {totalDebitSum.toFixed(2)}
+              </span>
+            </div>
+            <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl">
+              <span className="block text-[9px] font-bold text-emerald-800">إجمالي المسدد</span>
+              <span className="font-mono font-black text-xs text-emerald-950">
+                {totalCreditSum.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {/* Compact Mobile-Friendly Statement Table */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <table className="w-full text-right text-[10px]">
+              <thead className="bg-slate-800 text-white font-black">
+                <tr>
+                  <th className="py-1.5 px-2">البيان والتاريخ</th>
+                  <th className="py-1.5 px-1.5 text-center">عليه</th>
+                  <th className="py-1.5 px-1.5 text-center">مسدد</th>
+                  <th className="py-1.5 px-2 text-left">الرصيد</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-bold text-slate-900">
+                {rowsWithBalance.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-4 text-center text-slate-400">
+                      لا توجد حركات مسجلة
+                    </td>
+                  </tr>
+                ) : (
+                  rowsWithBalance.map((r) => (
+                    <React.Fragment key={`share-${r.id}`}>
+                      <tr className="bg-white">
+                        <td className="py-1.5 px-2">
+                          <div className="font-black text-slate-900 leading-tight">{r.type}</div>
+                          <div className="text-[9px] font-mono text-slate-500">
+                            {r.date} • {r.refNumber}
+                          </div>
+                        </td>
+                        <td className="py-1.5 px-1.5 text-center font-mono text-amber-800 font-black">
+                          {r.debit > 0 ? r.debit.toFixed(2) : '-'}
+                        </td>
+                        <td className="py-1.5 px-1.5 text-center font-mono text-emerald-800 font-black">
+                          {r.credit > 0 ? r.credit.toFixed(2) : '-'}
+                        </td>
+                        <td className="py-1.5 px-2 text-left font-mono font-black text-sky-900 bg-sky-50/70">
+                          {r.runningBalance.toFixed(2)}
+                        </td>
+                      </tr>
+                      {statementMode === 'detailed' && r.items && r.items.length > 0 && (
+                        <tr className="bg-slate-50">
+                          <td colSpan={4} className="px-2 py-1 text-[9px] text-slate-600">
+                            {r.items.map((it, idx) => (
+                              <span key={idx} className="inline-block ml-2">
+                                • {it.productName} ({it.quantity}×{it.unitPrice.toFixed(0)})
+                              </span>
+                            ))}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Compact Footer */}
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl py-2 px-3 text-center">
+            <p className="text-[10px] font-black text-emerald-900">
+              ✨ نشكركم على ثقتكم الغالية وحسن تعاملكم معنا
+            </p>
+            <p className="text-[9px] font-bold text-emerald-700 mt-0.5">
+              {settings.shopName} • العملة: {settings.currencySymbol}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Opaque shield strictly separating capture node (z-30) from interactive modal (z-50) */}
+      <div className="fixed inset-0 z-40 bg-slate-950" />
+
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 dir-rtl text-right">
       {/* Full-viewport clean flex shell: fixed top header, scrollable statement body, single compact WhatsApp bar */}
       <div className="bg-slate-100 w-full h-[100dvh] sm:h-[94vh] sm:w-[96vw] max-w-6xl sm:rounded-3xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
@@ -305,130 +479,111 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
         {/* MAIN ACCOUNT DETAILS SECTION (تفاصيل الحساب الرئيسية) */}
         <div className="bg-white p-3 sm:p-4 rounded-2xl border-2 border-slate-200 shadow-sm shrink-0 space-y-3">
           
-          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-sky-600" />
-              <span className="font-black text-slate-900 text-xs sm:text-base">
-                تفاصيل الحساب والبيانات الرئيسية للطرف
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2 gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <User className="w-4 h-4 text-sky-600 shrink-0" />
+              <span className="font-black text-slate-900 text-xs sm:text-sm truncate">
+                ملخص الحساب والبيانات
               </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowMainDetails(!showMainDetails)}
-                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-xl font-bold transition-all flex items-center gap-1 cursor-pointer border border-slate-300 mr-2"
-                title="إخفاء أو إظهار مربعات تفاصيل الحساب لترك مساحة أكبر للجدول"
+                className="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-xl font-bold transition-all flex items-center gap-1 cursor-pointer border border-slate-300"
               >
                 <span>{showMainDetails ? 'إخفاء الملخص' : 'إظهار الملخص'}</span>
                 {showMainDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
+              <span className="text-[11px] font-mono font-black bg-sky-100 text-sky-900 px-2 py-1 rounded-lg border border-sky-200">
+                {party.code}
+              </span>
             </div>
-            <span className="text-xs font-mono font-black bg-sky-100 text-sky-900 px-2.5 py-1 rounded-lg border border-sky-200 shrink-0">
-              كود: {party.code}
-            </span>
           </div>
 
-          {/* Detailed Account Metric Grid - Collapsible & Responsive */}
+          {/* Balanced Summary Grid: Party + Net Balance Hero Row, then 3-Column Totals */}
           {showMainDetails && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 animate-in fade-in duration-150">
-              
-              {/* Box 1: Party Basic Info */}
-              <div className="col-span-2 sm:col-span-1 p-3 bg-slate-50 border-2 border-slate-200 rounded-2xl flex flex-col justify-between">
-                <div className="space-y-1">
-                  <p className="text-[11px] font-black text-slate-500 uppercase flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-slate-600" />
-                    <span>اسم الحساب والنوع</span>
-                  </p>
-                  <p className="font-black text-slate-950 text-base leading-snug">{party.name}</p>
-                  <p className="text-xs font-black text-sky-700">
-                    تصنيف الحساب: {partyType === 'customer' ? 'زبون (عميل)' : 'مورد (مزود)'}
-                  </p>
-                </div>
-                <div className="mt-2 pt-2 border-t border-slate-200 text-xs font-bold text-slate-600 space-y-0.5">
-                  <p className="flex items-center gap-1">
-                    <Phone className="w-3 h-3 text-slate-500 shrink-0" />
-                    <span>الهاتف: {party.phone || 'غير مسجل'}</span>
-                  </p>
-                  <p className="flex items-center gap-1 truncate">
-                    <MapPin className="w-3 h-3 text-slate-500 shrink-0" />
-                    <span className="truncate">العنوان: {party.address || 'غير محدد'}</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Box 2: Opening Balance */}
-              <div className="p-3 bg-amber-50/70 border-2 border-amber-200 rounded-2xl flex flex-col justify-between">
-                <div>
-                  <p className="text-[11px] font-black text-amber-800 flex items-center gap-1">
-                    <Wallet className="w-3.5 h-3.5 text-amber-700" />
-                    <span>الرصيد الافتتاحي</span>
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-amber-950 font-mono mt-1">
-                    {openingBal.toFixed(2)} <span className="text-xs font-bold">{settings.currencySymbol}</span>
-                  </p>
-                </div>
-                <p className="text-[10px] sm:text-[11px] font-bold text-amber-900 mt-1">
-                  رصيد بداية التعامل
-                </p>
-              </div>
-
-              {/* Box 3: Total Debits (مدين - له) */}
-              <div className="p-3 bg-blue-50/70 border-2 border-blue-200 rounded-2xl flex flex-col justify-between">
-                <div>
-                  <p className="text-[11px] font-black text-blue-800 flex items-center gap-1">
-                    <ArrowUpLeft className="w-3.5 h-3.5 text-blue-700" />
-                    <span>إجمالي المدين (له)</span>
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-blue-950 font-mono mt-1">
-                    {totalDebitSum.toFixed(2)} <span className="text-xs font-bold">{settings.currencySymbol}</span>
-                  </p>
-                </div>
-                <p className="text-[10px] sm:text-[11px] font-bold text-blue-900 mt-1">
-                  يشتمل على {invoiceCount} عمليات
-                </p>
-              </div>
-
-              {/* Box 4: Total Credits (دائن - عليه) */}
-              <div className="p-3 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl flex flex-col justify-between">
-                <div>
-                  <p className="text-[11px] font-black text-emerald-800 flex items-center gap-1">
-                    <ArrowDownRight className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>إجمالي الدائن (عليه)</span>
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-emerald-950 font-mono mt-1">
-                    {totalCreditSum.toFixed(2)} <span className="text-xs font-bold">{settings.currencySymbol}</span>
-                  </p>
-                </div>
-                <p className="text-[10px] sm:text-[11px] font-bold text-emerald-900 mt-1">
-                  يشتمل على {voucherCount} سندات
-                </p>
-              </div>
-
-              {/* Box 5: Net Outstanding Current Balance */}
-              <div className="col-span-2 sm:col-span-1 p-3 bg-sky-900 text-white border-2 border-sky-950 rounded-2xl flex flex-col justify-between shadow-xs">
-                <div>
-                  <p className="text-[11px] font-black text-sky-200 flex items-center gap-1">
-                    <Scale className="w-3.5 h-3.5 text-sky-300" />
-                    <span>صافي الرصيد المستحق</span>
-                  </p>
-                  <p className="text-xl sm:text-2xl font-black text-white font-mono mt-1">
-                    {runningBalance.toFixed(2)} <span className="text-xs font-bold text-sky-200">{settings.currencySymbol}</span>
-                  </p>
-                </div>
-                <div className="mt-1.5">
-                  {runningBalance > 0 ? (
-                    <span className="inline-block bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-md shadow-2xs">
-                      {partyType === 'customer' ? 'مطلوب منه (دين على الزبون)' : 'مستحق له (دين علينا)'}
+            <div className="space-y-2.5 animate-in fade-in duration-150">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col justify-between">
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-black text-slate-500 flex items-center gap-1">
+                      <User className="w-3.5 h-3.5 text-slate-600" />
+                      <span>{partyType === 'customer' ? 'زبون (عميل)' : 'مورد (مزود)'}</span>
+                    </p>
+                    <p className="font-black text-slate-950 text-base leading-snug">{party.name}</p>
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-slate-200 text-xs font-bold text-slate-600 flex flex-wrap gap-3">
+                    <span className="flex items-center gap-1">
+                      <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                      <span>{party.phone || 'غير مسجل'}</span>
                     </span>
-                  ) : runningBalance < 0 ? (
-                    <span className="inline-block bg-emerald-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-md shadow-2xs">
-                      {partyType === 'customer' ? 'له رصيد دائن زائد' : 'مدين لنا'}
+                    <span className="flex items-center gap-1 truncate">
+                      <MapPin className="w-3 h-3 text-slate-500 shrink-0" />
+                      <span className="truncate">{party.address || 'غير محدد'}</span>
                     </span>
-                  ) : (
-                    <span className="inline-block bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-md">
-                      الحساب متزن ومخلص (0.00)
-                    </span>
-                  )}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-sky-900 text-white border border-sky-950 rounded-2xl flex flex-col justify-between shadow-xs">
+                  <div>
+                    <p className="text-[11px] font-black text-sky-200 flex items-center gap-1">
+                      <Scale className="w-3.5 h-3.5 text-sky-300" />
+                      <span>صافي الرصيد المستحق</span>
+                    </p>
+                    <p className="text-xl sm:text-2xl font-black text-white font-mono mt-1">
+                      {runningBalance.toFixed(2)} <span className="text-xs font-bold text-sky-200">{settings.currencySymbol}</span>
+                    </p>
+                  </div>
+                  <div className="mt-1.5">
+                    {runningBalance > 0 ? (
+                      <span className="inline-block bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-md">
+                        {partyType === 'customer' ? 'مطلوب منه (دين على الزبون)' : 'مستحق له (دين علينا)'}
+                      </span>
+                    ) : runningBalance < 0 ? (
+                      <span className="inline-block bg-emerald-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-md">
+                        {partyType === 'customer' ? 'له رصيد دائن زائد' : 'مدين لنا'}
+                      </span>
+                    ) : (
+                      <span className="inline-block bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-md">
+                        الحساب متزن ومخلص (0.00)
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-center">
+                  <p className="text-[10px] font-black text-amber-800 flex items-center justify-center gap-1">
+                    <Wallet className="w-3 h-3 text-amber-700" />
+                    <span>الرصيد السابق</span>
+                  </p>
+                  <p className="text-sm sm:text-base font-black text-amber-950 font-mono mt-1">
+                    {openingBal.toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="p-2.5 bg-blue-50/80 border border-blue-200 rounded-2xl text-center">
+                  <p className="text-[10px] font-black text-blue-800 flex items-center justify-center gap-1">
+                    <ArrowUpLeft className="w-3 h-3 text-blue-700" />
+                    <span>إجمالي عليه ({invoiceCount})</span>
+                  </p>
+                  <p className="text-sm sm:text-base font-black text-blue-950 font-mono mt-1">
+                    {totalDebitSum.toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="p-2.5 bg-emerald-50/80 border border-emerald-200 rounded-2xl text-center">
+                  <p className="text-[10px] font-black text-emerald-800 flex items-center justify-center gap-1">
+                    <ArrowDownRight className="w-3 h-3 text-emerald-700" />
+                    <span>إجمالي المسدد ({voucherCount})</span>
+                  </p>
+                  <p className="text-sm sm:text-base font-black text-emerald-950 font-mono mt-1">
+                    {totalCreditSum.toFixed(2)}
+                  </p>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -701,9 +856,9 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
         partyName={party.name}
         title={`إرسال كشف حساب (${statementMode === 'detailed' ? 'تفصيلي' : 'مختصر'})`}
         message={generateWhatsAppStatementMessage()}
-        captureElementRef={printRef}
+        captureElementRef={shareCardRef}
         fileBaseName={`كشف_حساب_${party.name}`}
-        pdfWidthMm={186}
+        pdfWidthMm={148}
         cardData={{
           type: 'statement',
           shopName: settings.shopName,
@@ -874,5 +1029,6 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
         </div>
       )}
     </div>
+    </>
   );
 };
